@@ -184,7 +184,7 @@
           <span class="font-bold text-xl tracking-tight">HotelPulse</span>
         </div>
 
-        <div class="relative max-w-lg">
+        <div class="relative flex items-center justify-between gap-10"><div class="max-w-md">
           <p class="text-teal-300 text-sm font-semibold mb-3">Operasyon ve İtibar Yönetimi</p>
           <h1 class="text-4xl xl:text-[2.6rem] font-bold leading-tight tracking-tight">Misafir yorumlarını<br>aksiyona çevirin.</h1>
           <p class="mt-4 text-slate-300 text-[15px] leading-relaxed">Tüm kanallardaki yorumlar tek ekranda toplanır, birimlere göre ayrılır, yanıtlar yorumun diliyle hazır gelir.</p>
@@ -210,16 +210,8 @@
             </li>
           </ul>
         </div>
-
-        <div class="relative text-xs text-slate-400">© HotelPulse · Genel Müdür, Departman ve Yönetici girişi</div>
-      </aside>
-
-      <!-- Sağ: giriş -->
-      <section class="flex items-center justify-center p-5 sm:p-10 min-[1400px]:px-8">
-        <div class="w-full flex items-center justify-center gap-10 2xl:gap-16">
-        <!-- Telefon: akan canlı yorumlar (yalnızca geniş ekran) -->
         <div class="hidden min-[1400px]:block shrink-0" aria-hidden="true">
-          <div class="hp-phone">
+          <div class="hp-phone" style="box-shadow:0 30px 70px -10px rgba(0,0,0,.6),0 0 0 2px rgba(255,255,255,.12)">
             <div class="hp-screen">
               <div class="pt-10 pb-3 px-4 bg-white border-b border-slate-200">
                 <div class="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-600">
@@ -233,7 +225,21 @@
             </div>
           </div>
         </div>
-        <div class="w-full max-w-md min-[1400px]:max-w-sm 2xl:max-w-md min-w-0">
+        </div>
+
+        <div class="relative text-xs text-slate-400">© HotelPulse · Genel Müdür, Departman ve Yönetici girişi</div>
+      </aside>
+
+      <!-- Sağ: giriş -->
+<section class="relative overflow-hidden flex items-center justify-center p-5 sm:p-10">
+        <div class="hidden lg:flex absolute inset-0 justify-center gap-5 px-6 pointer-events-none overflow-hidden" aria-hidden="true" style="opacity:.45;filter:blur(.6px);-webkit-mask-image:radial-gradient(ellipse 62% 62% at 50% 50%, transparent 0, transparent 62%, #000 95%);mask-image:radial-gradient(ellipse 62% 62% at 50% 50%, transparent 0, transparent 62%, #000 95%)">
+          <div class="w-60 shrink-0"><div class="hp-track hp-bg" style="padding:0"></div></div>
+          <div class="w-60 shrink-0" style="margin-top:-140px"><div class="hp-track hp-bg" style="padding:0;animation-duration:52s"></div></div>
+          <div class="w-60 shrink-0" style="margin-top:-60px"><div class="hp-track hp-bg" style="padding:0;animation-duration:44s"></div></div>
+        </div>
+
+        <div class="w-full flex items-center justify-center">
+        <div class="w-full max-w-md min-w-0 relative z-10">
           <div class="lg:hidden flex items-center gap-2.5 mb-6">
             <div class="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center font-bold">H</div>
             <span class="font-bold text-slate-900 text-lg tracking-tight">HotelPulse</span>
@@ -319,6 +325,7 @@
               <p class="text-[10px] mt-0.5"><span class="text-slate-500">${P[p][0]} · ${sc}</span> <span class="font-semibold ${S[lvl].split(' ')[1]}">· ${st}</span></p></div></div>`;
           const ph = document.getElementById('hp-phone-track');
           if (ph) ph.innerHTML = R.map(card).join('') + R.map(card).join('');
+          document.querySelectorAll('.hp-bg').forEach((el,i)=>{const r=R.slice(i*3).concat(R.slice(0,i*3)); el.innerHTML=r.map(card).join('')+r.map(card).join('');});
           const tk = document.getElementById('hp-ticker-track');
           const pick = [R[0], R[1], R[2], R[3], R[6]];
           if (tk) tk.innerHTML = pick.concat([pick[0]]).map(tick).join('');
