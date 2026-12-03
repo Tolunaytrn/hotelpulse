@@ -3245,9 +3245,17 @@
       const targets = [];
 
       const countFor = (plat) => existingReviews.filter(r => r.platform === plat).length;
+      // Linki eksik kayıtlı yorum varsa, hepsini kapsayacak kadar geniş tara (tek seferlik tamamlama)
+      const missingFor = (plat) => existingReviews.filter(r => r.platform === plat && !r.review_url).length;
+      const limitFor = (plat) => {
+        const c = countFor(plat);
+        if (c === 0) return 25;
+        const m = missingFor(plat);
+        return m > 0 ? Math.min(c + 15, 120) : 15;
+      };
 
       if ((selectedChannelFilter === 'ALL' || selectedChannelFilter === 'Booking.com') && hotelObj.booking_url) {
-        const limit = countFor('Booking.com') === 0 ? 25 : 15;
+        const limit = limitFor('Booking.com');
         targets.push({
           platform: 'Booking.com',
           sourceLabel: 'Booking.com',
@@ -3256,7 +3264,7 @@
         });
       }
       if ((selectedChannelFilter === 'ALL' || selectedChannelFilter === 'Google') && hotelObj.google_url) {
-        const limit = countFor('Google') === 0 ? 25 : 15;
+        const limit = limitFor('Google');
         targets.push({
           platform: 'Google',
           sourceLabel: 'Google',
@@ -3265,7 +3273,7 @@
         });
       }
       if ((selectedChannelFilter === 'ALL' || selectedChannelFilter === 'TripAdvisor') && extras.tripadvisor_url) {
-        const limit = countFor('TripAdvisor') === 0 ? 25 : 15;
+        const limit = limitFor('TripAdvisor');
         targets.push({
           platform: 'TripAdvisor',
           sourceLabel: 'TripAdvisor',
@@ -3335,13 +3343,17 @@
             try {
               const missing = existingList.filter(r => r.platform === t.platform && !r.review_url && r.id);
               if (missing.length && t.actor !== 'apify~website-content-crawler') {
-                const urlBySig = {};
+                const urlBySig = {}, urlByText = {};
+                const tkey = (x) => String(x || '').trim().slice(0, 45).toLowerCase();
                 rawItems.forEach(it => {
                   const u = pickReviewUrl(it, t.platform);
-                  if (u) urlBySig[reviewSig(it.userName || it.name || it.author || 'Misafir', it.text || it.likedText || it.reviewText || it.title || '')] = u;
+                  if (!u) return;
+                  const txt = it.text || it.likedText || it.reviewText || it.title || '';
+                  urlBySig[reviewSig(it.userName || it.name || it.author || 'Misafir', txt)] = u;
+                  if (tkey(txt)) urlByText[tkey(txt)] = u;
                 });
                 for (const m of missing) {
-                  const u = urlBySig[reviewSig(m.guest_name, m.original_text)];
+                  const u = urlBySig[reviewSig(m.guest_name, m.original_text)] || urlByText[tkey(m.original_text)];
                   if (u) {
                     const { error: upErr } = await sb.from('reviews').update({ review_url: u }).eq('id', m.id);
                     if (!upErr) m.review_url = u;
