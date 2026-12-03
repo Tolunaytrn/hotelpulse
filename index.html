@@ -155,16 +155,62 @@
   </div>
 
   <!-- 1. GİRİŞ EKRANI -->
-  <main id="login-view" class="flex-1 flex items-center justify-center p-4 bg-slate-900">
-    <div class="w-full max-w-md bg-white rounded-md shadow-2xl border border-slate-200 overflow-hidden">
-      <div class="bg-slate-950 px-6 py-5 border-b border-slate-800 flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <div class="w-7 h-7 rounded bg-blue-600 text-white flex items-center justify-center font-bold text-sm">H</div>
-          <span class="font-bold text-white text-base tracking-tight">HotelPulse</span>
-        </div>
-        <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Operasyon & İtibar Yönetimi</span>
-      </div>
+  <main id="login-view" class="flex-1 flex bg-[#f4f5f3]">
+    <div class="w-full grid lg:grid-cols-[1.1fr_1fr] min-h-screen">
 
+      <!-- Sol: marka paneli -->
+      <aside class="hidden lg:flex relative overflow-hidden flex-col justify-between p-12 text-white" style="background: radial-gradient(1200px 600px at 10% -10%, #1f7a8c 0%, rgba(31,122,140,0) 60%), linear-gradient(160deg, #0b1a22 0%, #0f2f3a 55%, #145060 100%);">
+        <div class="absolute inset-0 opacity-[.07]" style="background-image: radial-gradient(#fff 1px, transparent 1px); background-size: 22px 22px;"></div>
+        <svg class="absolute -bottom-6 left-0 w-full opacity-30" viewBox="0 0 800 160" fill="none" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 100 L120 100 L150 100 L175 40 L205 140 L235 70 L260 100 L420 100 L450 100 L475 55 L505 125 L530 85 L550 100 L800 100" stroke="#5eead4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+
+        <div class="relative flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center font-bold text-lg backdrop-blur">H</div>
+          <span class="font-bold text-xl tracking-tight">HotelPulse</span>
+        </div>
+
+        <div class="relative max-w-lg">
+          <p class="text-teal-300 text-sm font-semibold mb-3">Operasyon ve İtibar Yönetimi</p>
+          <h1 class="text-4xl xl:text-[2.6rem] font-bold leading-tight tracking-tight">Misafir yorumlarını<br>aksiyona çevirin.</h1>
+          <p class="mt-4 text-slate-300 text-[15px] leading-relaxed">Tüm kanallardaki yorumlar tek ekranda toplanır, birimlere göre ayrılır, yanıtlar yorumun diliyle hazır gelir.</p>
+
+          <ul class="mt-9 space-y-5">
+            <li class="flex gap-4">
+              <span class="shrink-0 w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center">
+                <svg class="w-5 h-5 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              </span>
+              <div><div class="font-semibold">Tek ekranda tüm yorumlar</div><div class="text-sm text-slate-400">Booking, Google ve TripAdvisor yorumları otomatik toplanır.</div></div>
+            </li>
+            <li class="flex gap-4">
+              <span class="shrink-0 w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center">
+                <svg class="w-5 h-5 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              </span>
+              <div><div class="font-semibold">Birimlere iş emri</div><div class="text-sm text-slate-400">Şikayet doğru departmana iletilir, çözüm süresi takip edilir.</div></div>
+            </li>
+            <li class="flex gap-4">
+              <span class="shrink-0 w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center">
+                <svg class="w-5 h-5 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>
+              </span>
+              <div><div class="font-semibold">Yönetici raporu</div><div class="text-sm text-slate-400">Genel bakış, personel geri bildirimi ve PDF rapor tek tıkla hazır.</div></div>
+            </li>
+          </ul>
+        </div>
+
+        <div class="relative text-xs text-slate-400">© HotelPulse · Genel Müdür, Departman ve Yönetici girişi</div>
+      </aside>
+
+      <!-- Sağ: giriş -->
+      <section class="flex items-center justify-center p-5 sm:p-10">
+        <div class="w-full max-w-md">
+          <div class="lg:hidden flex items-center gap-2.5 mb-8">
+            <div class="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center font-bold">H</div>
+            <span class="font-bold text-slate-900 text-lg tracking-tight">HotelPulse</span>
+          </div>
+          <h2 class="text-2xl font-bold text-slate-900 tracking-tight">Hoş geldiniz</h2>
+          <p class="text-sm text-slate-500 mt-1 mb-6">Hesap türünüzü seçip giriş yapın.</p>
+
+          <div class="w-full bg-white rounded-md shadow-xl shadow-slate-200/70 border border-slate-200 overflow-hidden">
       <div class="p-6 sm:p-8">
         <div class="grid grid-cols-3 border border-slate-200 rounded p-0.5 bg-slate-100 mb-6 text-[11px]">
           <button id="tab-hotel" onclick="switchLoginTab('hotel')" class="py-2 font-semibold rounded bg-white text-slate-900 shadow-sm transition">Genel Müdür</button>
@@ -207,6 +253,10 @@
           <button type="submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded text-xs uppercase tracking-wider transition">Giriş Yap</button>
         </form>
       </div>
+          </div>
+          <p class="text-center text-[11px] text-slate-400 mt-5">Parolanızı unuttuysanız otel yönetiminizle veya HotelPulse ile iletişime geçin.</p>
+        </div>
+      </section>
     </div>
   </main>
 
