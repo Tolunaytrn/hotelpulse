@@ -26,6 +26,20 @@
     .uppercase.tracking-wider:not(.keep-caps) { text-transform: none; letter-spacing: 0; }
     h3.font-semibold { font-size: .875rem; }
     @media print { .no-print { display: none !important; } }
+    /* Giriş ekranı: telefonda akan canlı yorumlar */
+    .hp-phone { width: 236px; height: 480px; border-radius: 38px; padding: 9px; background: #0b1620; box-shadow: 0 30px 60px -20px rgba(11,26,34,.45), 0 0 0 1px rgba(255,255,255,.06) inset; position: relative; }
+    .hp-phone::before { content: ''; position: absolute; top: 15px; left: 50%; transform: translateX(-50%); width: 70px; height: 18px; border-radius: 12px; background: #0b1620; z-index: 3; }
+    .hp-screen { height: 100%; border-radius: 30px; overflow: hidden; background: #f4f5f3; display: flex; flex-direction: column; }
+    .hp-feed { flex: 1; overflow: hidden; position: relative; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 40px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 40px), transparent 100%); }
+    .hp-track { display: flex; flex-direction: column; gap: 8px; padding: 0 10px; animation: hp-up 38s linear infinite; }
+    .hp-track > div { flex-shrink: 0; }
+    .hp-phone:hover .hp-track { animation-play-state: paused; }
+    @keyframes hp-up { from { transform: translateY(0); } to { transform: translateY(calc(-50% - 4px)); } }
+    .hp-ticker { height: 58px; overflow: hidden; position: relative; }
+    .hp-ticker-track { animation: hp-tick 20s cubic-bezier(.7,0,.3,1) infinite; }
+    .hp-ticker-track > div { height: 58px; }
+    @keyframes hp-tick { 0%,16% { transform: translateY(0); } 20%,36% { transform: translateY(-58px); } 40%,56% { transform: translateY(-116px); } 60%,76% { transform: translateY(-174px); } 80%,96% { transform: translateY(-232px); } 100% { transform: translateY(-290px); } }
+    @media (prefers-reduced-motion: reduce) { .hp-track, .hp-ticker-track { animation: none; } }
   </style>
 </head>
 <body class="min-h-screen flex flex-col antialiased">
@@ -201,11 +215,32 @@
       </aside>
 
       <!-- Sağ: giriş -->
-      <section class="flex items-center justify-center p-5 sm:p-10">
-        <div class="w-full max-w-md">
-          <div class="lg:hidden flex items-center gap-2.5 mb-8">
+      <section class="flex items-center justify-center p-5 sm:p-10 min-[1400px]:px-8">
+        <div class="w-full flex items-center justify-center gap-10 2xl:gap-16">
+        <!-- Telefon: akan canlı yorumlar (yalnızca geniş ekran) -->
+        <div class="hidden min-[1400px]:block shrink-0" aria-hidden="true">
+          <div class="hp-phone">
+            <div class="hp-screen">
+              <div class="pt-10 pb-3 px-4 bg-white border-b border-slate-200">
+                <div class="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-600">
+                  <span class="relative flex w-2 h-2"><span class="absolute inline-flex w-full h-full rounded-full bg-emerald-400 opacity-75 animate-ping"></span><span class="relative inline-flex w-2 h-2 rounded-full bg-emerald-500"></span></span>
+                  Canlı
+                </div>
+                <div class="font-bold text-slate-900 text-sm mt-0.5">Yorum akışı</div>
+                <div class="text-[10px] text-slate-500">Bugün · tüm kanallar</div>
+              </div>
+              <div class="hp-feed pt-3"><div class="hp-track" id="hp-phone-track"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="w-full max-w-md min-[1400px]:max-w-sm 2xl:max-w-md min-w-0">
+          <div class="lg:hidden flex items-center gap-2.5 mb-6">
             <div class="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center font-bold">H</div>
             <span class="font-bold text-slate-900 text-lg tracking-tight">HotelPulse</span>
+          </div>
+          <!-- Mobil: dönen tek satır yorum şeridi -->
+          <div class="lg:hidden mb-7 rounded-md bg-white border border-slate-200 shadow-sm px-3" aria-hidden="true">
+            <div class="hp-ticker"><div class="hp-ticker-track" id="hp-ticker-track"></div></div>
           </div>
           <h2 class="text-2xl font-bold text-slate-900 tracking-tight">Hoş geldiniz</h2>
           <p class="text-sm text-slate-500 mt-1 mb-6">Hesap türünüzü seçip giriş yapın.</p>
@@ -256,7 +291,39 @@
           </div>
           <p class="text-center text-[11px] text-slate-400 mt-5">Parolanızı unuttuysanız otel yönetiminizle veya HotelPulse ile iletişime geçin.</p>
         </div>
+        </div>
       </section>
+      <script>
+        (function () {
+          const P = { b: ['Booking.com', '#003580', 'B'], g: ['Google', '#e8710a', 'G'], t: ['Tripadvisor', '#00a680', 'T'] };
+          const S = { ok: 'bg-emerald-50 text-emerald-700', warn: 'bg-amber-50 text-amber-700', bad: 'bg-rose-50 text-rose-700' };
+          const R = [
+            ['b', '9,6', 'Oda tertemizdi, resepsiyondaki ekip çok ilgiliydi.', 'Ön Büro', 'Teşekkür yanıtı hazır', 'ok'],
+            ['g', '2/5', 'Duşta sıcak su yoktu, iki kez haber verdik.', 'Teknik', 'İş emri açıldı', 'warn'],
+            ['t', '5/5', 'Breakfast was amazing, great variety every day.', 'Yiyecek & İçecek', 'İngilizce yanıt hazır', 'ok'],
+            ['b', '6,4', 'Check-in 40 dakika sürdü, lobide bekledik.', 'Ön Büro', 'Kritik · GM bilgilendirildi', 'bad'],
+            ['g', '5/5', 'Havuz ve spa harika, kesinlikle tekrar geleceğiz.', 'Spa', 'Yanıt hazır', 'ok'],
+            ['b', '7,1', 'Yatak rahattı ama koridor gürültülüydü.', 'Kat Hizmetleri', 'Birime iletildi', 'warn'],
+            ['t', '4/5', 'Das Personal war sehr freundlich und hilfsbereit.', 'Ön Büro', 'Almanca yanıt hazır', 'ok'],
+            ['g', '3/5', 'Akşam restoranda servis çok yavaştı.', 'Yiyecek & İçecek', 'İş emri açıldı', 'warn']
+          ];
+          const card = ([p, sc, txt, dept, st, lvl]) => `<div class="bg-white rounded-xl border border-slate-200 p-2.5 shadow-sm">
+              <div class="flex items-center gap-1.5"><span style="background:${P[p][1]}" class="w-4 h-4 rounded text-white text-[9px] font-bold flex items-center justify-center">${P[p][2]}</span>
+              <span class="text-[10px] font-semibold text-slate-700">${P[p][0]}</span><span class="ml-auto text-[10px] font-bold text-slate-900 tabular-nums">${sc}</span></div>
+              <p class="text-[11px] leading-snug text-slate-700 mt-1.5">${txt}</p>
+              <div class="flex flex-wrap gap-1 mt-2"><span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-semibold">${dept}</span>
+              <span class="px-1.5 py-0.5 rounded ${S[lvl]} text-[9px] font-semibold">${st}</span></div></div>`;
+          const tick = ([p, sc, txt, dept, st, lvl]) => `<div class="flex items-center gap-2.5">
+              <span style="background:${P[p][1]}" class="shrink-0 w-7 h-7 rounded-lg text-white text-xs font-bold flex items-center justify-center">${P[p][2]}</span>
+              <div class="min-w-0 flex-1"><p class="text-xs text-slate-800 truncate">${txt}</p>
+              <p class="text-[10px] mt-0.5"><span class="text-slate-500">${P[p][0]} · ${sc}</span> <span class="font-semibold ${S[lvl].split(' ')[1]}">· ${st}</span></p></div></div>`;
+          const ph = document.getElementById('hp-phone-track');
+          if (ph) ph.innerHTML = R.map(card).join('') + R.map(card).join('');
+          const tk = document.getElementById('hp-ticker-track');
+          const pick = [R[0], R[1], R[2], R[3], R[6]];
+          if (tk) tk.innerHTML = pick.concat([pick[0]]).map(tick).join('');
+        })();
+      </script>
     </div>
   </main>
 
