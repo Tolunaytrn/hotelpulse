@@ -3453,7 +3453,7 @@
       const btn = document.getElementById('btn-auto-sync');
       btn.disabled = true;
       btn.textContent = "Kontrol Ediliyor...";
-      showToast("Tanımlı kanallardaki yeni değerlendirmeler 2GB bellek korumasıyla sırayla kontrol ediliyor...");
+      showToast("Kanallar kontrol ediliyor, yeni yorumlar getiriliyor. Birkaç dakika sürebilir...");
 
       try {
         const added = await syncHotelIncremental(currentHotel, true, channel);
@@ -3481,9 +3481,9 @@
       const btn = document.getElementById('btn-admin-sync');
       const logEl = document.getElementById('admin-sync-log');
       btn.disabled = true;
-      btn.textContent = "Paralel Taranıyor...";
+      btn.textContent = "Taranıyor...";
       logEl.classList.remove('hidden');
-      logEl.textContent = `${hotelObj.name} için kanallar 2GB bellek korumasıyla sırayla taranıyor (yalnızca yeni yorumlar çekiliyor)...`;
+      logEl.textContent = `${hotelObj.name} için kanallar sırayla taranıyor (yalnızca yeni yorumlar çekiliyor)...`;
 
       try {
         const added = await syncHotelIncremental(hotelObj, false, 'ALL');
