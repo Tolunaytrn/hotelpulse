@@ -949,6 +949,33 @@
                 </div>
                 <span id="do-total-badge" class="text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded tabular-nums">0 Kayıt</span>
               </div>
+              <div class="space-y-2 text-xs">
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <div class="relative sm:col-span-5">
+                    <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                    <input type="search" id="dof-q" oninput="onDailyOpsFilter(true)" placeholder="Not, personel veya miktar ara..." class="w-full pl-8 pr-3 py-2 rounded border border-slate-300 bg-white">
+                  </div>
+                  <select id="dof-dept" onchange="onDailyOpsFilter()" class="sm:col-span-4 px-2.5 py-2 rounded border border-slate-300 bg-white font-medium"></select>
+                  <select id="dof-range" onchange="onDailyOpsFilter()" class="sm:col-span-3 px-2.5 py-2 rounded border border-slate-300 bg-white font-medium">
+                    <option value="all">Tüm tarihler</option>
+                    <option value="today">Bugün</option>
+                    <option value="yesterday">Dün</option>
+                    <option value="7">Son 7 gün</option>
+                    <option value="30">Son 30 gün</option>
+                    <option value="month">Bu ay</option>
+                    <option value="custom">Tarih aralığı seç...</option>
+                  </select>
+                </div>
+                <div id="dof-custom" class="hidden flex flex-wrap items-center gap-2">
+                  <input type="date" id="dof-from" onchange="onDailyOpsFilter()" class="px-2.5 py-1.5 rounded border border-slate-300 bg-white">
+                  <span class="text-slate-400">–</span>
+                  <input type="date" id="dof-to" onchange="onDailyOpsFilter()" class="px-2.5 py-1.5 rounded border border-slate-300 bg-white">
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span id="dof-info" class="text-[11px] text-slate-500 tabular-nums"></span>
+                  <button type="button" id="dof-clear" onclick="clearDailyOpsFilter()" class="hidden text-[11px] font-semibold text-blue-700 hover:underline">Filtreleri temizle</button>
+                </div>
+              </div>
               <div id="daily-ops-list" class="space-y-2">
                 <p class="text-xs text-slate-400 text-center py-8">Henüz günlük birim hareketi girilmedi.</p>
               </div>
@@ -2337,6 +2364,7 @@
           metric,
           staff,
           note,
+          createdAt: new Date().toISOString(),
           dateStr: new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' }),
           timeStr: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
         });
@@ -2380,6 +2408,35 @@
       renderReportsSummary();
     }
 
+    // ---- Birim kayıtları: filtre, gruplama, sayfalama ----
+    const DOF = { limit: 30, t: null };
+    function dailyOpTime(item) {
+      if (item.createdAt) { const d = new Date(item.createdAt); if (!isNaN(d)) return d.getTime(); }
+      const m = String(item.dateStr || '').match(/(\d{1,2})[./](\d{1,2})[./](\d{4})/);
+      if (m) {
+        const tm = String(item.timeStr || '').match(/(\d{1,2}):(\d{2})/);
+        return new Date(+m[3], +m[2] - 1, +m[1], tm ? +tm[1] : 0, tm ? +tm[2] : 0).getTime();
+      }
+      const n = parseInt(String(item.id || '').replace(/\D/g, ''), 10);
+      return n > 1e12 ? n : 0;
+    }
+    function dayStart(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); }
+    function onDailyOpsFilter(debounce) {
+      DOF.limit = 30;
+      document.getElementById('dof-custom').classList.toggle('hidden', document.getElementById('dof-range').value !== 'custom');
+      clearTimeout(DOF.t);
+      if (debounce) DOF.t = setTimeout(renderDailyOps, 200); else renderDailyOps();
+    }
+    function clearDailyOpsFilter() {
+      document.getElementById('dof-q').value = '';
+      document.getElementById('dof-range').value = 'all';
+      document.getElementById('dof-from').value = '';
+      document.getElementById('dof-to').value = '';
+      const d = document.getElementById('dof-dept'); if (!d.disabled) d.value = 'ALL';
+      onDailyOpsFilter();
+    }
+    function showMoreDailyOps() { DOF.limit += 30; renderDailyOps(); }
+
     function renderDailyOps() {
       const list = document.getElementById('daily-ops-list');
       const visibleOps = activeStaffDept
@@ -2389,28 +2446,106 @@
       document.getElementById('tab-dailyops-count').textContent = visibleOps.length;
       document.getElementById('do-total-badge').textContent = `${visibleOps.length} Kayıt`;
 
+      // departman seçenekleri (kayıt sayılarıyla)
+      const deptSel = document.getElementById('dof-dept');
+      const prevDept = deptSel.value || 'ALL';
+      const counts = {};
+      visibleOps.forEach(x => { counts[x.dept] = (counts[x.dept] || 0) + 1; });
+      const formDepts = Array.from(document.querySelectorAll('#do-dept option')).map(o => o.value).filter(Boolean);
+      const allDepts = Array.from(new Set(formDepts.concat(Object.keys(counts))));
+      deptSel.innerHTML = `<option value="ALL">Tüm birimler (${visibleOps.length})</option>` +
+        allDepts.map(d => `<option value="${esc(d)}">${esc(d)} (${counts[d] || 0})</option>`).join('');
+      if (activeStaffDept) { deptSel.value = allDepts.find(d => d.toLowerCase() === activeStaffDept.toLowerCase()) || 'ALL'; deptSel.disabled = true; }
+      else { deptSel.disabled = false; deptSel.value = allDepts.includes(prevDept) ? prevDept : 'ALL'; }
+
       if (visibleOps.length === 0) {
+        document.getElementById('dof-info').textContent = '';
         list.innerHTML = '<p class="text-xs text-slate-400 text-center py-8">Henüz günlük birim hareketi girilmedi.</p>';
         return;
       }
 
-      list.innerHTML = visibleOps.map(item => `
+      // filtreler
+      const q = document.getElementById('dof-q').value.trim().toLocaleLowerCase('tr-TR');
+      const dept = deptSel.value;
+      const range = document.getElementById('dof-range').value;
+      const today = dayStart(new Date()), DAY = 86400000;
+      let from = null, to = null;
+      if (range === 'today') { from = today; to = today + DAY; }
+      else if (range === 'yesterday') { from = today - DAY; to = today; }
+      else if (range === '7') { from = today - 6 * DAY; }
+      else if (range === '30') { from = today - 29 * DAY; }
+      else if (range === 'month') { const n = new Date(); from = new Date(n.getFullYear(), n.getMonth(), 1).getTime(); }
+      else if (range === 'custom') {
+        const f = document.getElementById('dof-from').value, t = document.getElementById('dof-to').value;
+        if (f) from = dayStart(f + 'T00:00:00');
+        if (t) to = dayStart(t + 'T00:00:00') + DAY;
+      }
+      const rows = visibleOps.map(item => ({ item, ts: dailyOpTime(item) }))
+        .filter(({ item, ts }) => {
+          if (!activeStaffDept && dept !== 'ALL' && item.dept !== dept) return false;
+          if (from !== null && ts < from) return false;
+          if (to !== null && ts >= to) return false;
+          if (q && !`${item.note} ${item.staff} ${item.metric} ${item.dept}`.toLocaleLowerCase('tr-TR').includes(q)) return false;
+          return true;
+        })
+        .sort((a, b) => b.ts - a.ts);
+
+      const filtered = rows.length !== visibleOps.length || q || range !== 'all' || (!activeStaffDept && dept !== 'ALL');
+      document.getElementById('dof-clear').classList.toggle('hidden', !filtered);
+      const shown = rows.slice(0, DOF.limit);
+      document.getElementById('dof-info').textContent = filtered
+        ? `${rows.length} / ${visibleOps.length} kayıt eşleşiyor`
+        : `${visibleOps.length} kayıt • en yeniler üstte`;
+
+      if (!rows.length) {
+        list.innerHTML = '<div class="text-xs text-slate-500 text-center py-8 bg-slate-50 rounded border border-dashed border-slate-300">Bu filtreye uyan kayıt yok. <button onclick="clearDailyOpsFilter()" class="font-semibold text-blue-700 hover:underline">Filtreleri temizle</button></div>';
+        return;
+      }
+
+      // güne göre grupla
+      const dayLabel = ts => {
+        if (!ts) return 'Tarihsiz';
+        const d = dayStart(ts);
+        if (d === today) return 'Bugün';
+        if (d === today - DAY) return 'Dün';
+        const o = new Date(ts);
+        return o.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long', year: o.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+      };
+      const groups = [];
+      shown.forEach(r => {
+        const key = r.ts ? dayStart(r.ts) : 0;
+        let g = groups[groups.length - 1];
+        if (!g || g.key !== key) { g = { key, label: dayLabel(r.ts), rows: [] }; groups.push(g); }
+        g.rows.push(r);
+      });
+      const dayTotals = {};
+      rows.forEach(r => { const k = r.ts ? dayStart(r.ts) : 0; dayTotals[k] = (dayTotals[k] || 0) + 1; });
+
+      list.innerHTML = groups.map(g => `
+        <div class="sticky top-0 z-10 flex items-center justify-between bg-white/95 backdrop-blur py-1.5 mt-2 first:mt-0 border-b border-slate-100">
+          <span class="text-[11px] font-bold text-slate-700">${esc(g.label)}</span>
+          <span class="text-[10px] font-semibold text-slate-400 tabular-nums">${dayTotals[g.key]} kayıt</span>
+        </div>
+        ${g.rows.map(({ item }) => `
         <div class="p-3 rounded border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-          <div class="space-y-1">
+          <div class="space-y-1 min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-slate-900 text-white font-semibold">${esc(item.dept)}</span>
               ${item.metric && item.metric !== '-' ? `<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">${esc(item.metric)}</span>` : ''}
               <span class="text-[11px] font-medium text-slate-600">Sorumlu: ${esc(item.staff)}</span>
-              <span class="text-[11px] text-slate-400 tabular-nums">${esc(item.dateStr)} • ${esc(item.timeStr)}</span>
+              <span class="text-[11px] text-slate-400 tabular-nums">${esc(item.timeStr || '')}</span>
             </div>
-            <p class="text-slate-800 leading-relaxed">${esc(item.note)}</p>
+            <p class="text-slate-800 leading-relaxed break-words">${esc(item.note)}</p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <button onclick="editDailyOp('${esc(item.id)}')" class="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-100 rounded text-[11px] font-medium">Düzenle</button>
             <button onclick="deleteDailyOp('${esc(item.id)}')" class="px-2 py-1 text-slate-400 hover:text-rose-600 rounded">Sil</button>
           </div>
-        </div>
-      `).join('');
+        </div>`).join('')}
+      `).join('') + (rows.length > shown.length ? `
+        <button onclick="showMoreDailyOps()" class="w-full mt-2 py-2.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">
+          Daha fazla göster (${rows.length - shown.length} kayıt daha)
+        </button>` : '');
     }
 
     // =========================================================
