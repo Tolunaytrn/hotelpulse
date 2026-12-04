@@ -2498,6 +2498,17 @@
       return { selfPrice, selfScore, compScore, compPrice, n };
     }
 
+    function scrollToAttention() {
+      const list = document.getElementById('ov-attn-list');
+      const card = list && list.parentElement;
+      if (!card) return;
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.style.transition = 'outline-color .4s';
+      card.style.outline = '2px solid #fda4af'; card.style.outlineOffset = '2px';
+      setTimeout(() => { card.style.outlineColor = 'transparent'; }, 1400);
+      setTimeout(() => { card.style.outline = ''; card.style.outlineOffset = ''; card.style.transition = ''; }, 1900);
+    }
+
     function openUrgentReviews() {
       switchMainTab('reviews');
       const f = document.getElementById('filter-status');
@@ -2548,7 +2559,8 @@
       const real = att.filter(a => a.lvl !== 'info');
       el('ov-attn-count').textContent = real.length;
       el('ov-attn-count').className = 'text-2xl sm:text-3xl font-bold mt-1 tabular-nums ' + (att.some(a => a.lvl === 'bad') ? 'text-rose-700' : (real.length ? 'text-amber-700' : 'text-emerald-700'));
-      el('ov-attn-sub').textContent = real.length ? `Ayrıntılar "Dikkat Gerektirenler" listesinde.` : 'Şu an bekleyen konu yok.';
+      if (real.length) el('ov-attn-sub').innerHTML = `<button type="button" onclick="scrollToAttention()" class="text-blue-700 font-semibold hover:underline text-left">Dikkat Gerektirenler listesine git →</button>`;
+      else el('ov-attn-sub').textContent = 'Şu an bekleyen konu yok.';
       el('ov-subline').textContent = real.length ? `${real.length} konu dikkatinizi bekliyor.` : 'Bugün için bekleyen acil bir konu görünmüyor.';
       const dot = { bad: 'bg-rose-500', warn: 'bg-amber-500', info: 'bg-slate-400' };
       el('ov-attn-list').innerHTML = att.length ? att.map(a => `
