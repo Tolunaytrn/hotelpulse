@@ -105,7 +105,7 @@
         </div>
         <div>
           <label class="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Genel Resepsiyon WhatsApp</label>
-          <input type="text" id="edit-hotel-whatsapp" placeholder="905321234567" class="w-full px-3 py-2 rounded border border-slate-300 font-mono">
+          <input type="text" id="edit-hotel-whatsapp" placeholder="905321234567" class="w-full px-3 py-2 rounded border border-slate-300 tabular-nums">
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
           <div>
@@ -365,7 +365,7 @@
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Genel Resepsiyon Tel</label>
-                <input type="text" id="new-hotel-whatsapp" class="w-full px-3 py-2 rounded border border-slate-300 font-mono" placeholder="905321234567">
+                <input type="text" id="new-hotel-whatsapp" class="w-full px-3 py-2 rounded border border-slate-300 tabular-nums" placeholder="905321234567">
               </div>
             </div>
             <div>
@@ -635,7 +635,7 @@
         </div>
       </header>
 
-      <main class="flex-1 p-6 max-w-7xl w-full mx-auto space-y-6">
+      <main class="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
 
         <!-- ========================================================= -->
         <!-- 1. GENEL BAKIŞ & ÇOKLU RAKİP FİYAT/PUAN RADARI            -->
@@ -803,35 +803,41 @@
         <div id="panel-inhouse" class="hidden space-y-6">
           
           <div id="dept-phones-card" class="bg-white p-5 rounded-md border border-slate-200 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div>
-                <h3 class="font-semibold text-slate-900 text-xs uppercase tracking-wider">Departman İletişim Hatları</h3>
-                <p class="text-[11px] text-slate-500 mt-0.5">Oda içi talepler seçilen birimin numarasına yönlendirilir; birim numarası boşsa Genel Resepsiyon hattı kullanılır.</p>
-              </div>
-              <button onclick="saveDepartmentPhones()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded text-xs transition">Numaraları Kaydet</button>
+            <div class="flex items-center justify-between gap-2 lg:border-b border-slate-100 lg:pb-3">
+              <button type="button" onclick="toggleDeptPhones()" class="flex-1 min-w-0 text-left lg:cursor-default" aria-controls="dept-phones-body">
+                <h3 class="font-semibold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-2">Departman İletişim Hatları
+                  <svg id="dept-phones-chev" class="lg:hidden w-4 h-4 text-slate-400 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                </h3>
+                <p class="text-[11px] text-slate-500 mt-0.5"><span class="lg:hidden" id="dept-phones-sum"></span><span class="hidden lg:inline">Oda içi talepler seçilen birimin numarasına yönlendirilir; birim numarası boşsa Genel Resepsiyon hattı kullanılır.</span></p>
+              </button>
+              <button onclick="saveDepartmentPhones()" class="hidden lg:inline-block px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded text-xs transition">Numaraları Kaydet</button>
             </div>
 
+            <div id="dept-phones-body" class="hidden lg:block space-y-3">
+            <p class="lg:hidden text-[11px] text-slate-500">Oda içi talepler seçilen birimin numarasına yönlendirilir; birim numarası boşsa Genel Resepsiyon hattı kullanılır.</p>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
               <div>
                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Genel Resepsiyon Hattı *</label>
-                <input type="text" id="wp-general" placeholder="905321234567" class="w-full px-2.5 py-2 rounded border border-slate-300 font-mono text-xs">
+                <input type="text" id="wp-general" placeholder="905321234567" class="w-full px-2.5 py-2 rounded border border-slate-300 tabular-nums text-xs">
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Teknik Servis Şefi</label>
-                <input type="text" id="wp-teknik" placeholder="905..." class="w-full px-2.5 py-2 rounded border border-slate-300 font-mono text-xs">
+                <input type="text" id="wp-teknik" placeholder="905..." class="w-full px-2.5 py-2 rounded border border-slate-300 tabular-nums text-xs">
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Kat Hizmetleri (H/K)</label>
-                <input type="text" id="wp-hk" placeholder="905..." class="w-full px-2.5 py-2 rounded border border-slate-300 font-mono text-xs">
+                <input type="text" id="wp-hk" placeholder="905..." class="w-full px-2.5 py-2 rounded border border-slate-300 tabular-nums text-xs">
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Ön Büro / Bellboy</label>
-                <input type="text" id="wp-onburo" placeholder="905..." class="w-full px-2.5 py-2 rounded border border-slate-300 font-mono text-xs">
+                <input type="text" id="wp-onburo" placeholder="905..." class="w-full px-2.5 py-2 rounded border border-slate-300 tabular-nums text-xs">
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">F&B / Spa / Diğer</label>
-                <input type="text" id="wp-fb" placeholder="905..." class="w-full px-2.5 py-2 rounded border border-slate-300 font-mono text-xs">
+                <input type="text" id="wp-fb" placeholder="905..." class="w-full px-2.5 py-2 rounded border border-slate-300 tabular-nums text-xs">
               </div>
+            </div>
+            <button onclick="saveDepartmentPhones()" class="lg:hidden w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded text-xs transition">Numaraları Kaydet</button>
             </div>
           </div>
 
@@ -895,7 +901,7 @@
               </div>
 
               <div id="tickets-list" class="space-y-2.5">
-                <p class="text-xs text-slate-400 text-center py-8">Kayıtlı oda talebi bulunmuyor.</p>
+                <p class="text-xs text-slate-400 text-center py-8">İş emri yok.</p>
               </div>
             </div>
           </div>
@@ -997,7 +1003,7 @@
               <div class="space-y-2.5 text-xs">
                 <div class="grid grid-cols-2 gap-2">
                   <input type="text" id="pulse-guest-name" oninput="updateSatisfactionPreview()" placeholder="Misafir Adı Soyadı" class="px-3 py-2 rounded border border-slate-300">
-                  <input type="text" id="pulse-guest-phone" placeholder="Telefon (905...)" class="px-3 py-2 rounded border border-slate-300 font-mono">
+                  <input type="text" id="pulse-guest-phone" placeholder="Telefon (905...)" class="px-3 py-2 rounded border border-slate-300 tabular-nums">
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                   <select id="pulse-lang" onchange="updateSatisfactionPreview()" class="px-3 py-2 rounded border border-slate-300 bg-white font-medium">
@@ -1030,7 +1036,7 @@
               <div class="space-y-2.5 text-xs">
                 <div class="grid grid-cols-2 gap-2">
                   <input type="text" id="direct-guest-name" oninput="updateDirectPreview()" placeholder="Misafir Adı Soyadı" class="px-3 py-2 rounded border border-slate-300">
-                  <input type="text" id="direct-guest-phone" placeholder="Telefon (905...)" class="px-3 py-2 rounded border border-slate-300 font-mono">
+                  <input type="text" id="direct-guest-phone" placeholder="Telefon (905...)" class="px-3 py-2 rounded border border-slate-300 tabular-nums">
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                   <select id="direct-lang" onchange="updateDirectPreview()" class="px-3 py-2 rounded border border-slate-300 bg-white font-medium">
@@ -1134,7 +1140,7 @@
                 <div class="grid grid-cols-3 gap-2">
                   <input type="text" id="lf-room" required placeholder="Oda No *" class="px-2.5 py-2 rounded border border-slate-300 text-xs bg-white">
                   <input type="text" id="lf-item" required placeholder="Bulunan Eşya *" class="px-2.5 py-2 rounded border border-slate-300 text-xs bg-white">
-                  <input type="text" id="lf-phone" placeholder="Misafir Tel (905...)" class="px-2.5 py-2 rounded border border-slate-300 text-xs bg-white font-mono">
+                  <input type="text" id="lf-phone" placeholder="Misafir Tel (905...)" class="px-2.5 py-2 rounded border border-slate-300 text-xs bg-white tabular-nums">
                 </div>
                 <div class="flex gap-2">
                   <input type="text" id="lf-guest" placeholder="Misafir Adı Soyadı" class="flex-1 px-2.5 py-2 rounded border border-slate-300 text-xs bg-white">
@@ -1771,6 +1777,7 @@
       document.getElementById('wp-hk').value = phones.hk || '';
       document.getElementById('wp-onburo').value = phones.onburo || '';
       document.getElementById('wp-fb').value = phones.fb || '';
+      updateDeptPhonesSummary();
 
       const activeChannels = [];
       if (currentHotel.booking_url) activeChannels.push('Booking.com');
@@ -1822,6 +1829,8 @@
       localStorage.setItem(getStorageKey('dept_phones'), JSON.stringify(phones));
       if (currentHotel) pushHotelStateToCloud(currentHotel.id);
       showToast("Departman ve genel resepsiyon numaraları kaydedildi.");
+      updateDeptPhonesSummary();
+      if (document.getElementById('wp-general').value) toggleDeptPhones(false);
     }
 
     function getTargetPhoneForDept(dept) {
@@ -2434,6 +2443,30 @@
     }
     function showMoreDailyOps() { DOF.limit += 30; renderDailyOps(); }
 
+    // Boş liste görünümü (ikon + açıklama)
+    function toggleDeptPhones(force) {
+      if (window.matchMedia('(min-width: 1024px)').matches) return;
+      const body = document.getElementById('dept-phones-body');
+      const open = typeof force === 'boolean' ? force : body.classList.contains('hidden');
+      body.classList.toggle('hidden', !open);
+      document.getElementById('dept-phones-chev').style.transform = open ? 'rotate(180deg)' : '';
+    }
+    function updateDeptPhonesSummary() {
+      const ids = ['wp-general', 'wp-teknik', 'wp-hk', 'wp-onburo', 'wp-fb'];
+      const filled = ids.filter(id => (document.getElementById(id) || {}).value).length;
+      const el = document.getElementById('dept-phones-sum');
+      if (el) el.textContent = `${filled} / ${ids.length} numara girili • düzenlemek için dokunun`;
+      if (!document.getElementById('wp-general').value) toggleDeptPhones(true);
+    }
+
+    function emptyState(title, hint, pad = 'py-8') {
+      return `<div class="${pad} flex flex-col items-center text-center gap-1.5">
+        <span class="w-9 h-9 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span>
+        <div class="text-xs font-semibold text-slate-600">${title}</div>
+        ${hint ? `<div class="text-[11px] text-slate-400 max-w-xs">${hint}</div>` : ''}
+      </div>`;
+    }
+
     function renderDailyOps() {
       const list = document.getElementById('daily-ops-list');
       const visibleOps = activeStaffDept
@@ -2457,7 +2490,7 @@
 
       if (visibleOps.length === 0) {
         document.getElementById('dof-info').textContent = '';
-        list.innerHTML = '<p class="text-xs text-slate-400 text-center py-8">Henüz günlük birim hareketi girilmedi.</p>';
+        list.innerHTML = emptyState('Henüz birim kaydı yok', 'Soldaki formdan günün önemli işlerini ekleyin; karne ve PDF raporuna otomatik yansır.');
         return;
       }
 
@@ -3039,7 +3072,7 @@
       }
 
       if (visibleTickets.length === 0) {
-        list.innerHTML = '<p class="text-xs text-slate-400 text-center py-8">Kayıtlı oda talebi bulunmuyor.</p>';
+        list.innerHTML = emptyState('Açık ya da kapalı iş emri yok', 'Soldaki formdan ilk talebi açtığınızda burada süresiyle birlikte listelenir.');
         return;
       }
 
@@ -3247,7 +3280,7 @@
     function renderSpecialDays() {
       const box = document.getElementById('crm-guests-list');
       if (specialDays.length === 0) {
-        box.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Kayıtlı özel gün veya ikram planı bulunmuyor.</p>';
+        box.innerHTML = emptyState('Planlanmış özel gün yok', 'Doğum günü, balayı gibi ikramları soldan eklediğinizde Kat Hizmetleri ve F&B burada görür.');
         return;
       }
       box.innerHTML = specialDays.map(g => `
@@ -3333,7 +3366,7 @@
     function renderShiftLogs() {
       const box = document.getElementById('shift-logs-list');
       if (shiftLogs.length === 0) {
-        box.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">Vardiya notu bulunmuyor.</p>';
+        box.innerHTML = emptyState('Henüz vardiya notu yok', 'Devir teslimde aktarılacakları yazın; sonraki vardiya buradan okur.', 'py-6');
         return;
       }
       box.innerHTML = shiftLogs.slice(0, 15).map(l => `
@@ -3475,7 +3508,7 @@
             <button onclick="deleteLostItem('${esc(i.id)}')" class="px-1.5 py-1 text-rose-600 text-[11px]">Sil</button>
           </div>
         </div>
-      `).join('') : '<p class="text-xs text-slate-400 py-2">Emanette bekleyen eşya bulunmuyor.</p>';
+      `).join('') : emptyState('Emanette eşya yok', 'Bulunan eşyayı yukarıdan kaydedin.', 'py-4');
 
       returnedBox.innerHTML = returned.length ? returned.map(i => `
         <div class="p-2.5 rounded border border-slate-200 bg-slate-50 text-xs flex items-center justify-between gap-2">
@@ -3487,7 +3520,7 @@
           </div>
           <button onclick="deleteLostItem('${esc(i.id)}')" class="text-[11px] text-slate-400 hover:text-rose-600">Sil</button>
         </div>
-      `).join('') : '<p class="text-xs text-slate-400 py-2">Teslim edilen eşya kaydı bulunmuyor.</p>';
+      `).join('') : emptyState('Teslim kaydı yok', '', 'py-4');
     }
 
     // =========================================================
