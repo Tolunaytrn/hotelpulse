@@ -1259,19 +1259,16 @@
               </button>
             </div>
 
-            <div class="overflow-x-auto border border-slate-200 rounded">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr class="bg-slate-900 text-white text-[11px] uppercase">
-                    <th class="py-2.5 px-3.5 w-44">Departman</th>
-                    <th class="py-2.5 px-3 text-center w-24">Puan</th>
-                    <th class="py-2.5 px-3 text-center w-36">Kayıt Özeti</th>
-                    <th class="py-2.5 px-3.5">Genel Durum Özeti</th>
-                  </tr>
-                </thead>
-                <tbody id="dept-simple-tbody" class="divide-y divide-slate-200"></tbody>
-              </table>
+            <div id="dept-summary-strip" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-[11px] text-slate-500">En çok ilgi gerektiren birim en üstte. Eğilim: son 30 günün puanı, önceki 30 günle karşılaştırılır.</p>
+              <div class="flex items-center gap-3 text-[10px] text-slate-500">
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>8+ iyi</span>
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span>6,5–8 izlenmeli</span>
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>6,5 altı kritik</span>
+              </div>
             </div>
+            <div id="dept-simple-tbody" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
           </div>
         </div>
 
@@ -4279,13 +4276,29 @@
         const negRevs = revs.filter(r => Number(r.rating) < 6.5 || r.sentiment === 'Negatif');
         const openTix = tix.filter(t => t.status === 'OPEN').length;
 
+        const byNew = (a, b) => String(b.created_at || b.review_date || '').localeCompare(String(a.created_at || a.review_date || ''));
+        const sortedRevs = revs.slice().sort(byNew);
+        const posRevs = sortedRevs.filter(r => !(Number(r.rating) < 6.5 || r.sentiment === 'Negatif'));
+        const lastNeg = sortedRevs.find(r => Number(r.rating) < 6.5 || r.sentiment === 'Negatif');
+        const lastPos = posRevs[0];
+        const revText = r => r ? String(r.ai_summary || r.translated_text || r.original_text || '').trim() : '';
+
+        // son 30 gün / önceki 30 gün eğilimi
+        const DAY = 86400000, now = Date.now();
+        const tsOf = r => { const d = new Date(r.created_at || r.review_date); return isNaN(d) ? null : d.getTime(); };
+        const avgOf = arr => arr.length ? arr.reduce((a, b) => a + Number(b.rating), 0) / arr.length : null;
+        const cur = avgOf(revs.filter(r => { const t = tsOf(r); return t !== null && t >= now - 30 * DAY; }));
+        const prev = avgOf(revs.filter(r => { const t = tsOf(r); return t !== null && t < now - 30 * DAY && t >= now - 60 * DAY; }));
+        const trend = (cur !== null && prev !== null) ? cur - prev : null;
+        const ops7 = ops.filter(o => typeof dailyOpTime === 'function' && dailyOpTime(o) >= now - 7 * DAY).length;
+
         let oneLineNote = "";
-        if (ops.length > 0) {
+        if (lastNeg) {
+          oneLineNote = 'Son şikayet: ' + revText(lastNeg);
+        } else if (lastPos) {
+          oneLineNote = 'Son olumlu yorum: ' + revText(lastPos);
+        } else if (ops.length > 0) {
           oneLineNote = ops[0].note;
-        } else if (negRevs.length > 0) {
-          oneLineNote = negRevs[0].ai_summary;
-        } else if (revs.length > 0) {
-          oneLineNote = revs[0].ai_summary;
         } else {
           oneLineNote = `${tix.length} adet talep işleme alındı.`;
         }
@@ -4299,33 +4312,90 @@
           dept,
           avgScore,
           countsLabel: parts.join(' • ') || '-',
-          oneLineNote
+          oneLineNote,
+          revCount: revs.length, negCount: negRevs.length, posCount: revs.length - negRevs.length,
+          tixCount: tix.length, openTix, opsCount: ops.length, ops7, trend,
+          lastNegText: revText(lastNeg), lastPosText: revText(lastPos)
         });
       });
 
+      // en çok ilgi gerektiren üstte: puanı düşük olan önce, puansızlar sonda
+      result.sort((a, b) => (a.avgScore === null) - (b.avgScore === null) || Number(a.avgScore) - Number(b.avgScore) || b.openTix - a.openTix);
       return result;
     }
 
     function renderReportsSummary() {
       const simpleDepts = computeSimpleDepartmentSummary();
-      const deptTbody = document.getElementById('dept-simple-tbody');
-      if (!deptTbody) return;
+      const host = document.getElementById('dept-simple-tbody');
+      const strip = document.getElementById('dept-summary-strip');
+      if (!host) return;
+      const fmt = v => String(v).replace('.', ',');
 
       if (simpleDepts.length === 0) {
-        deptTbody.innerHTML = '<tr><td colspan="4" class="py-6 px-3 text-center text-slate-400">Henüz departman bazlı kayıt bulunmuyor.</td></tr>';
+        if (strip) strip.innerHTML = '';
+        host.innerHTML = '<div class="md:col-span-2 xl:col-span-3 py-10 text-center text-xs text-slate-400 bg-slate-50 rounded border border-dashed border-slate-300">Henüz departman bazlı kayıt bulunmuyor. Yorumlar, iş emirleri ve birim kayıtları geldikçe karne burada oluşur.</div>';
         return;
       }
 
-      deptTbody.innerHTML = simpleDepts.map(d => `
-        <tr class="hover:bg-slate-50">
-          <td class="py-3 px-3.5 font-bold text-slate-900">${esc(d.dept)}</td>
-          <td class="py-3 px-3 text-center font-bold tabular-nums ${esc(d.avgScore ? (Number(d.avgScore) >= 7.5 ? 'text-emerald-700' : 'text-rose-700') : 'text-slate-400')}">
-            ${esc(d.avgScore ? d.avgScore + ' / 10' : '-')}
-          </td>
-          <td class="py-3 px-3 text-center text-slate-600 tabular-nums">${esc(d.countsLabel)}</td>
-          <td class="py-3 px-3.5 text-slate-700">${esc(d.oneLineNote)}</td>
-        </tr>
-      `).join('');
+      // özet şeridi
+      const scored = simpleDepts.filter(d => d.avgScore !== null);
+      const best = scored.slice().sort((a, b) => b.avgScore - a.avgScore)[0];
+      const worst = scored[0];
+      const openAll = new Set(inHouseTickets.filter(t => t.status === 'OPEN').map(t => t.id)).size;
+      const negAll = simpleDepts.reduce((a, d) => a + d.negCount, 0);
+      const tile = (label, val, sub, cls) => `<div class="p-3 rounded-lg bg-slate-50 border border-slate-200"><div class="text-[10px] font-semibold text-slate-500">${label}</div><div class="text-sm font-bold mt-0.5 truncate ${cls}">${val}</div><div class="text-[10px] text-slate-500 mt-0.5 truncate">${sub}</div></div>`;
+      if (strip) strip.innerHTML =
+        tile('En iyi birim', best ? esc(best.dept) : '-', best ? fmt(best.avgScore) + ' / 10' : 'Puan yok', 'text-emerald-700') +
+        tile('En çok ilgi gereken', worst && worst !== best ? esc(worst.dept) : '-', worst && worst !== best ? fmt(worst.avgScore) + ' / 10' : '—', 'text-rose-700') +
+        tile('Olumsuz yorum', negAll, 'tüm birimlerde', negAll ? 'text-rose-700' : 'text-slate-900') +
+        tile('Açık iş emri', openAll, openAll ? 'çözüm bekliyor' : 'hepsi kapalı', openAll ? 'text-amber-700' : 'text-slate-900');
+
+      host.innerHTML = simpleDepts.map(d => {
+        const v = d.avgScore !== null ? Number(d.avgScore) : null;
+        const tone = v === null ? { t: 'text-slate-400', b: 'bg-slate-300', chip: 'bg-slate-100 text-slate-600', l: 'Puan yok', edge: 'border-l-slate-300' }
+          : v >= 8 ? { t: 'text-emerald-700', b: 'bg-emerald-500', chip: 'bg-emerald-50 text-emerald-700', l: 'İyi', edge: 'border-l-emerald-500' }
+          : v >= 6.5 ? { t: 'text-amber-700', b: 'bg-amber-500', chip: 'bg-amber-50 text-amber-800', l: 'İzlenmeli', edge: 'border-l-amber-500' }
+          : { t: 'text-rose-700', b: 'bg-rose-500', chip: 'bg-rose-50 text-rose-700', l: 'Kritik', edge: 'border-l-rose-500' };
+        const trend = d.trend === null ? '' : Math.abs(d.trend) < 0.05
+          ? '<span class="text-[10px] font-semibold text-slate-400">→ sabit</span>'
+          : `<span class="text-[10px] font-semibold ${d.trend > 0 ? 'text-emerald-700' : 'text-rose-700'}">${d.trend > 0 ? '▲' : '▼'} ${fmt(Math.abs(d.trend).toFixed(1))}</span>`;
+        const posPct = d.revCount ? Math.round(d.posCount / d.revCount * 100) : 0;
+        const stat = (label, val, sub, cls = 'text-slate-900') => `<div><div class="text-[10px] text-slate-500">${label}</div><div class="text-sm font-bold tabular-nums ${cls}">${val}</div>${sub ? `<div class="text-[10px] text-slate-400">${sub}</div>` : ''}</div>`;
+        return `
+        <div class="bg-white rounded-md border border-slate-200 border-l-4 ${tone.edge} p-4 space-y-3 text-xs">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-bold text-slate-900 text-sm truncate">${esc(d.dept)}</div>
+              <span class="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${tone.chip}">${tone.l}</span>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-xl font-bold tabular-nums ${tone.t}">${v === null ? '-' : fmt(d.avgScore)}<span class="text-xs font-semibold text-slate-400"> / 10</span></div>
+              ${trend}
+            </div>
+          </div>
+          <div class="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full ${tone.b}" style="width:${v === null ? 0 : Math.max(2, Math.min(100, v * 10))}%"></div></div>
+          <div class="grid grid-cols-3 gap-2 pt-1">
+            ${stat('Yorum', d.revCount, d.revCount ? `%${posPct} olumlu` : '')}
+            ${stat('İş emri', d.tixCount, d.openTix ? `${d.openTix} açık` : (d.tixCount ? 'hepsi kapalı' : ''), d.openTix ? 'text-amber-700' : 'text-slate-900')}
+            ${stat('Birim kaydı', d.opsCount, d.opsCount ? `son 7 gün: ${d.ops7}` : '')}
+          </div>
+          ${d.lastNegText ? `<div class="p-2 rounded bg-rose-50/60 border border-rose-100"><div class="text-[10px] font-semibold text-rose-700 mb-0.5">Son şikayet</div><p class="text-slate-700 line-clamp-2">${esc(d.lastNegText)}</p></div>` : ''}
+          ${d.lastPosText ? `<div class="p-2 rounded bg-emerald-50/60 border border-emerald-100"><div class="text-[10px] font-semibold text-emerald-700 mb-0.5">Son olumlu yorum</div><p class="text-slate-700 line-clamp-2">${esc(d.lastPosText)}</p></div>` : ''}
+          ${d.revCount && !activeStaffDept ? `<button onclick="openDeptReviews('${esc(d.dept)}')" class="text-[11px] font-semibold text-blue-700 hover:underline no-print">Bu birimin yorumlarını gör →</button>` : ''}
+        </div>`;
+      }).join('');
+    }
+
+    function openDeptReviews(dept) {
+      switchMainTab('reviews');
+      const sel = document.getElementById('filter-dept');
+      const st = document.getElementById('filter-status');
+      if (st) st.value = 'ALL';
+      if (sel) {
+        const opt = Array.from(sel.options).find(o => canonicalDeptName(o.value) === canonicalDeptName(dept));
+        sel.value = opt ? opt.value : 'ALL';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
     }
 
     function resetPageAndRender() {
@@ -4834,7 +4904,7 @@
         doc.autoTable(tableOpts({
           startY: y,
           head: [["Departman", "Puan", "Kayıt Özeti", "Durum Notu"]],
-          body: depts.length ? depts.map(d => [d.dept, d.avgScore ? `${d.avgScore} / 10` : '-', d.countsLabel, pdfClean(d.oneLineNote, 150)]) : [["-", "-", "-", "Henüz departman bazlı kayıt bulunmuyor."]],
+          body: depts.length ? depts.map(d => [d.dept, d.avgScore ? `${String(d.avgScore).replace('.', ',')} / 10` : '-', d.countsLabel, pdfClean(d.oneLineNote, 150)]) : [["-", "-", "-", "Henüz departman bazlı kayıt bulunmuyor."]],
           columnStyles: { 0: { cellWidth: 32, fontStyle: 'bold' }, 1: { cellWidth: 22, halign: 'center', fontStyle: 'bold' }, 2: { cellWidth: 38, halign: 'center' }, 3: { cellWidth: 'auto' } },
           didParseCell: (d) => {
             if (d.section === 'body' && d.column.index === 1 && depts[d.row.index] && depts[d.row.index].avgScore) {
