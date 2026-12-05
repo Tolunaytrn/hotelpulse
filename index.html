@@ -683,7 +683,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 class="font-semibold text-slate-900">Doluluk Seyri</h3>
-                  <p class="text-[11px] text-slate-500 mt-0.5">Son girilen günler • koyu çubuklar %80 ve üzeri</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5">Son 14 gün • kesikli çubuklar ileri tarihli giriş • koyu çubuklar %80 ve üzeri</p>
                 </div>
                 <span id="current-occ-display" class="text-xs font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded tabular-nums">-</span>
               </div>
@@ -1338,7 +1338,7 @@
       reports: "Departman Karnesi & Kurumsal PDF Raporu"
     };
 
-    document.getElementById('occ-date').valueAsDate = new Date();
+    document.getElementById('occ-date').value = localIsoDate();
     const todayFormatted = new Date().toLocaleDateString('tr-TR', { year: 'numeric', month: 'long', day: 'numeric' });
     document.getElementById('pdf-report-date').textContent = todayFormatted;
     document.getElementById('header-date-display').textContent = todayFormatted;
@@ -2638,6 +2638,38 @@
     let occHistory = [];
     const fmtTL = n => Math.round(n).toLocaleString('tr-TR') + ' TL';
 
+    // Yerel (Türkiye) tarihine göre YYYY-AA-GG
+    function localIsoDate(d = new Date()) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    // Doluluk kayıtlarını bugün/geçmiş/ileri tarih olarak ayırır
+    function occSplit() {
+      const t = localIsoDate();
+      const past = occHistory.filter(o => String(o.record_date) <= t).sort((a, b) => String(b.record_date).localeCompare(String(a.record_date)));
+      const future = occHistory.filter(o => String(o.record_date) > t).sort((a, b) => String(a.record_date).localeCompare(String(b.record_date)));
+      return { t, past, future, today: past.find(o => String(o.record_date) === t) || null };
+    }
+    function applyCurrentOcc() {
+      const cur = occSplit().past[0];
+      const rooms = Number(currentHotel && currentHotel.total_rooms) || 0;
+      if (!cur || !rooms) return;
+      currentOccupancyRate = Math.min(100, Math.round(Number(cur.occupied_rooms) / rooms * 100));
+      document.getElementById('current-occ-display').textContent = `%${currentOccupancyRate} (${cur.occupied_rooms}/${rooms} Oda)`;
+      document.getElementById('sidebar-occ-badge').textContent = `Doluluk: %${currentOccupancyRate}`;
+    }
+    function focusOccupancyEntry() {
+      switchMainTab('overview');
+      const d = document.getElementById('occ-date'), r = document.getElementById('occ-rooms');
+      if (!d || !r) return;
+      d.value = localIsoDate();
+      const form = r.closest('form');
+      form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      form.style.transition = 'outline-color .4s'; form.style.outline = '2px solid #fcd34d'; form.style.outlineOffset = '2px';
+      setTimeout(() => { form.style.outlineColor = 'transparent'; }, 1400);
+      setTimeout(() => { form.style.outline = ''; form.style.outlineOffset = ''; form.style.transition = ''; }, 1900);
+      setTimeout(() => r.focus({ preventScroll: true }), 350);
+    }
+
     function getAttentionItems() {
       const items = [];
       const urgentOpen = inHouseTickets.filter(t => t.status === 'OPEN' && t.priority === 'URGENT').length;
@@ -2646,8 +2678,7 @@
       if (openAll - urgentOpen > 0) items.push({ lvl: 'warn', text: `${openAll - urgentOpen} açık iş emri var`, tab: 'inhouse' });
       const unrepliedNeg = cachedReviews.filter(r => (Number(r.rating) < 6.5 || r.sentiment === 'Negatif') && !r.is_replied).length;
       if (unrepliedNeg > 0) items.push({ lvl: 'bad', text: `${unrepliedNeg} olumsuz yorum henüz yanıtlanmadı`, tab: 'reviews', go: 'openUrgentReviews()' });
-      const todayIso = new Date().toISOString().slice(0, 10);
-      if (!occHistory.length || occHistory[0].record_date !== todayIso) items.push({ lvl: 'warn', text: 'Bugünün doluluk verisi girilmedi', tab: null });
+      if (!occSplit().today) items.push({ lvl: 'warn', text: 'Bugünün doluluk verisi girilmedi', tab: null, go: 'focusOccupancyEntry()' });
       const plan = (typeof loadActionPlan === 'function') ? loadActionPlan() : null;
       if (cachedReviews.length && !plan) items.push({ lvl: 'info', text: 'Operasyon planı henüz oluşturulmadı', tab: null });
       else if (plan && cachedReviews.some(r => r.created_at && String(r.created_at) > plan.updatedAt)) items.push({ lvl: 'info', text: 'Plandan sonra yeni yorumlar geldi, plan güncellenebilir', tab: null });
@@ -2688,7 +2719,8 @@
       el('ov-date').textContent = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
       const rooms = Number(currentHotel.total_rooms) || 0;
-      const last = occHistory[0];
+      const occS = occSplit();
+      const last = occS.past[0];
       const occRooms = last ? Number(last.occupied_rooms) : null;
       const occPct = (occRooms !== null && rooms) ? Math.min(100, Math.round(occRooms / rooms * 100)) : null;
 
@@ -2697,12 +2729,13 @@
       el('ov-occ-bar').style.width = (occPct || 0) + '%';
       if (last) {
         const d = new Date(last.record_date);
-        el('ov-occ-sub').textContent = 'Son giriş: ' + (isNaN(d) ? last.record_date : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }));
-        const prev = occHistory[1];
+        el('ov-occ-sub').textContent = String(last.record_date) === occS.t ? 'Bugünün verisi' : 'Son giriş: ' + (isNaN(d) ? last.record_date : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }));
+        const prev = occS.past[1];
         if (prev && rooms) {
           const diff = occPct - Math.round(Number(prev.occupied_rooms) / rooms * 100);
           el('ov-occ-sub').textContent += diff === 0 ? ' • bir önceki girişle aynı' : ` • bir önceki girişe göre ${diff > 0 ? '+' : ''}${diff} puan`;
         }
+        if (occS.future.length) el('ov-occ-sub').textContent += ` • ileri ${occS.future.length} gün girili`;
         el('current-occ-display').textContent = `%${occPct} (${occRooms}/${rooms} Oda)`;
       } else {
         el('ov-occ-sub').textContent = 'Henüz doluluk girişi yok';
@@ -2732,14 +2765,14 @@
         <div class="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
           <span class="mt-1 w-2 h-2 rounded-full shrink-0 ${esc(dot[a.lvl])}"></span>
           <span class="flex-1 text-slate-700">${esc(a.text)}</span>
-          ${a.tab ? `<button onclick="${a.go ? esc(a.go) : `switchMainTab('${esc(a.tab)}')`}" class="text-blue-700 font-semibold hover:underline shrink-0">Aç</button>` : ''}
+          ${a.tab || a.go ? `<button onclick="${a.go ? esc(a.go) : `switchMainTab('${esc(a.tab)}')`}" class="text-blue-700 font-semibold hover:underline shrink-0">Aç</button>` : ''}
         </div>`).join('')
         : '<div class="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">Her şey yolunda görünüyor.</div>';
 
       // doluluk mini grafiği (son 14 giriş)
       const sp = el('ov-occ-spark');
       if (sp) {
-        const pts = occHistory.slice(0, 14).slice().reverse().map(o => rooms ? Math.min(100, Number(o.occupied_rooms) / rooms * 100) : 0);
+        const pts = occSplit().past.slice(0, 14).reverse().map(o => rooms ? Math.min(100, Number(o.occupied_rooms) / rooms * 100) : 0);
         if (pts.length >= 2) {
           const W = 96, H = 32, st = W / (pts.length - 1);
           const xy = pts.map((v, i) => `${(i * st).toFixed(1)},${(H - 3 - v / 100 * (H - 6)).toFixed(1)}`);
@@ -2771,7 +2804,8 @@
       const host = document.getElementById('ov-occ-chart');
       if (!host) return;
       const rooms = Number(currentHotel && currentHotel.total_rooms) || 0;
-      const rows = occHistory.slice(0, 14).slice().reverse();
+      const occS = occSplit();
+      const rows = occS.past.slice(0, 14).reverse().concat(occS.future.slice(0, 7).map(o => ({ ...o, _future: true })));
       if (!rows.length || !rooms) { host.innerHTML = '<div class="py-10 text-center text-xs text-slate-400">Doluluk girişi yaptıkça burada günlük seyir görünür.</div>'; return; }
       const W = 640, H = 170, padL = 28, padB = 24, padT = 14, cw = W - padL - 6, ch = H - padB - padT;
       const bw = Math.min(34, cw / rows.length * 0.62), step = cw / rows.length;
@@ -2785,10 +2819,15 @@
         const bh = ch * pct / 100, x = padL + i * step + (step - bw) / 2, y = padT + ch - bh;
         const col = pct >= 80 ? '#1d626c' : (pct >= 50 ? '#46b0b6' : '#cbd5e1');
         const d = new Date(r.record_date);
-        const lab = isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
-        svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(bh, 1).toFixed(1)}" rx="3" fill="${col}"/>`;
-        svg += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="600" fill="#334155">${pct}</text>`;
-        svg += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="#64748b">${esc(lab)}</text>`;
+        const isToday = String(r.record_date) === occS.t;
+        const lab = isToday ? 'Bugün' : (isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`);
+        if (r._future) {
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(bh, 1).toFixed(1)}" rx="3" fill="${col}" fill-opacity=".18" stroke="${col}" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+        } else {
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(bh, 1).toFixed(1)}" rx="3" fill="${col}"/>`;
+        }
+        svg += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="600" fill="${r._future ? '#94a3b8' : '#334155'}">${pct}</text>`;
+        svg += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9" font-weight="${isToday ? 700 : 400}" fill="${isToday ? '#0f172a' : '#64748b'}">${esc(lab)}</text>`;
       });
       host.innerHTML = svg + '</svg>';
     }
@@ -3539,17 +3578,17 @@
       }], { onConflict: 'hotel_id,record_date' });
 
       if (error) return showToast("Doluluk kaydedilemedi: " + error.message);
-      currentOccupancyRate = rate;
       const roomPriceVal = (document.getElementById('self-room-price').value || '6500').trim();
       localStorage.setItem(`hotelpulse_self_price_${currentHotel.id}`, roomPriceVal);
       await pushHotelStateToCloud(currentHotel.id);
-      document.getElementById('current-occ-display').textContent = `%${rate} (${occupied_rooms}/${currentHotel.total_rooms} Oda)`;
-      document.getElementById('sidebar-occ-badge').textContent = `Doluluk: %${rate}`;
       occHistory = [{ record_date, occupied_rooms }].concat(occHistory.filter(o => o.record_date !== record_date)).sort((a, b) => String(b.record_date).localeCompare(String(a.record_date)));
+      applyCurrentOcc();
       document.getElementById('occ-rooms').value = '';
       renderCompetitors();
       renderOverview();
-      showToast(`Doluluk oranı %${rate} ve oda fiyatı güncellendi.`);
+      const dd = new Date(record_date + 'T00:00:00');
+      const dLab = record_date === localIsoDate() ? 'Bugünün' : (isNaN(dd) ? record_date : dd.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })) + ' tarihinin';
+      showToast(`${dLab} doluluğu %${rate} (${occupied_rooms} oda) olarak kaydedildi.`);
     }
 
     async function runFastCrawler(actorId, inputPayload) {
@@ -4161,13 +4200,9 @@
     }
 
     async function loadHotelDashboard() {
-      const { data: occData } = await sb.from('daily_occupancy').select('*').eq('hotel_id', currentHotel.id).order('record_date', { ascending: false }).limit(30);
+      const { data: occData } = await sb.from('daily_occupancy').select('*').eq('hotel_id', currentHotel.id).order('record_date', { ascending: false }).limit(90);
       occHistory = occData || [];
-      if (occData && occData.length > 0) {
-        currentOccupancyRate = Math.min(100, Math.round((occData[0].occupied_rooms / currentHotel.total_rooms) * 100));
-        document.getElementById('current-occ-display').textContent = `%${currentOccupancyRate} (${occData[0].occupied_rooms}/${currentHotel.total_rooms} Oda)`;
-        document.getElementById('sidebar-occ-badge').textContent = `Doluluk: %${currentOccupancyRate}`;
-      }
+      applyCurrentOcc();
 
       const { data: reviews } = await sb.from('reviews').select('*').eq('hotel_id', currentHotel.id).order('created_at', { ascending: false });
       cachedReviews = (reviews || []).map(r => {
