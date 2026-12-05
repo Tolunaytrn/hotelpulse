@@ -1980,6 +1980,9 @@
 
     async function handleAdminLogin(e) {
       e.preventDefault();
+      return withLoginBusy(e, () => doAdminLogin());
+    }
+    async function doAdminLogin() {
       if (!sb) return showToast("Bağlantı başlatılamadı.");
       const email = document.getElementById('admin-email-input').value.trim();
       const pass = document.getElementById('admin-pass-input').value;
@@ -1996,12 +1999,17 @@
     // Bir Supabase kullanıcısının hangi çalışma alanına ait olduğunu bul
     async function resolveUserWorkspace(user) {
       if ((user.app_metadata || {}).role === 'admin') return { type: 'admin' };
-      const { data: mem } = await sb.from('hotel_members').select('*').eq('user_id', user.id).maybeSingle();
+      // Üyelik ve sahiplik sorgularını aynı anda gönder (girişi hızlandırır)
+      const [memRes, ownRes] = await Promise.all([
+        sb.from('hotel_members').select('*').eq('user_id', user.id).maybeSingle(),
+        sb.from('hotels').select('*').eq('owner_id', user.id).limit(1)
+      ]);
+      const mem = memRes.data;
       if (mem) {
         const { data: h } = await sb.from('hotels').select('*').eq('id', mem.hotel_id).maybeSingle();
         return h ? { type: 'staff', hotel: h, member: mem } : { type: 'none' };
       }
-      const { data: hs } = await sb.from('hotels').select('*').eq('owner_id', user.id).limit(1);
+      const hs = ownRes.data;
       if (hs && hs[0]) return { type: 'gm', hotel: hs[0] };
       return { type: 'none' };
     }
@@ -2017,7 +2025,6 @@
       } else {
         activeStaffDept = null;
         activeStaffEmail = null;
-        await refreshStaffCache(ws.hotel.id);
         enterHotelWorkspace();
       }
     }
@@ -2033,6 +2040,26 @@
         if (ws.type === 'admin') return showAdminConsole();
         if ((ws.type === 'gm' || ws.type === 'staff') && ws.hotel.is_active) return openWorkspace(ws, user);
       } catch (err) { console.warn("Oturum geri yüklenemedi:", err); }
+    }
+
+    // Giriş sırasında butonu kilitle ve ilerleme göster
+    async function withLoginBusy(e, fn) {
+      const form = e && e.target;
+      const btn = form && form.querySelector('button[type="submit"]');
+      if (btn && btn.disabled) return;
+      const orig = btn ? btn.innerHTML : '';
+      let slowT = null;
+      if (btn) {
+        btn.disabled = true;
+        btn.classList.add('opacity-80', 'cursor-wait');
+        btn.innerHTML = '<span class="inline-flex items-center justify-center gap-2"><svg class="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".3" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><span data-busy-text>Giriş yapılıyor…</span></span>';
+        slowT = setTimeout(() => { const t = btn.querySelector('[data-busy-text]'); if (t) t.textContent = 'Veriler yükleniyor…'; }, 2500);
+      }
+      try { await fn(); }
+      finally {
+        clearTimeout(slowT);
+        if (btn) { btn.disabled = false; btn.classList.remove('opacity-80', 'cursor-wait'); btn.innerHTML = orig; }
+      }
     }
 
     async function loginAndResolve(email, pass, expected) {
@@ -2062,8 +2089,10 @@
       e.preventDefault();
       const email = document.getElementById('login-email').value.trim();
       const pass = document.getElementById('login-pass').value;
-      const r = await loginAndResolve(email, pass, 'gm');
-      if (r) await openWorkspace(r.ws, r.user);
+      await withLoginBusy(e, async () => {
+        const r = await loginAndResolve(email, pass, 'gm');
+        if (r) await openWorkspace(r.ws, r.user);
+      });
     }
 
     // DEPARTMAN ÖZEL E-POSTASI (teknik@..., hk@..., spa@...) İLE GİRİŞ
@@ -2071,8 +2100,10 @@
       e.preventDefault();
       const email = document.getElementById('staff-dept-email').value.trim();
       const pass = document.getElementById('staff-pass').value;
-      const r = await loginAndResolve(email, pass, 'staff');
-      if (r) await openWorkspace(r.ws, r.user);
+      await withLoginBusy(e, async () => {
+        const r = await loginAndResolve(email, pass, 'staff');
+        if (r) await openWorkspace(r.ws, r.user);
+      });
     }
 
     function enterHotelWorkspace(staffName = null) {
@@ -4200,11 +4231,15 @@
     }
 
     async function loadHotelDashboard() {
-      const { data: occData } = await sb.from('daily_occupancy').select('*').eq('hotel_id', currentHotel.id).order('record_date', { ascending: false }).limit(90);
+      const [occRes, revRes] = await Promise.all([
+        sb.from('daily_occupancy').select('*').eq('hotel_id', currentHotel.id).order('record_date', { ascending: false }).limit(90),
+        sb.from('reviews').select('*').eq('hotel_id', currentHotel.id).order('created_at', { ascending: false })
+      ]);
+      const occData = occRes.data;
       occHistory = occData || [];
       applyCurrentOcc();
 
-      const { data: reviews } = await sb.from('reviews').select('*').eq('hotel_id', currentHotel.id).order('created_at', { ascending: false });
+      const reviews = revRes.data;
       cachedReviews = (reviews || []).map(r => {
         const norm = normalizeScore(r.rating, r.platform);
         const mappedPlatform = r.platform === 'Agoda' ? 'Diğer Kanallar' : r.platform;
