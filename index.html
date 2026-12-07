@@ -1233,6 +1233,7 @@
                     <option value="URGENT">Kritik Şikayetler (&lt;6.5)</option>
                     <option value="UNREPLIED">Yanıt Bekleyenler</option>
                     <option value="URGENT_OPEN">Yanıtsız Kritikler</option>
+                    <option value="URGENT_NOTICKET">İş emri açılmamış kritikler</option>
                   </select>
                 </div>
                 <div class="flex items-center gap-2 text-xs">
@@ -2709,6 +2710,11 @@
       if (openAll - urgentOpen > 0) items.push({ lvl: 'warn', text: `${openAll - urgentOpen} açık iş emri var`, tab: 'inhouse' });
       const unrepliedNeg = cachedReviews.filter(r => (Number(r.rating) < 6.5 || r.sentiment === 'Negatif') && !r.is_replied).length;
       if (unrepliedNeg > 0) items.push({ lvl: 'bad', text: `${unrepliedNeg} olumsuz yorum henüz yanıtlanmadı`, tab: 'reviews', go: 'openUrgentReviews()' });
+      const tmapA = reviewTicketMap();
+      const noTicket = cachedReviews.filter(r => reviewNeedsTicket(r, tmapA)).length;
+      if (noTicket > 0) items.push({ lvl: 'warn', text: `${noTicket} kritik yorum için iş emri açılmadı (son 30 gün)`, tab: 'reviews', go: 'openNoTicketReviews()' });
+      const openRevT = (inHouseTickets || []).filter(t => t.source === 'review' && t.status === 'OPEN').length;
+      if (openRevT > 0) items.push({ lvl: 'info', text: `${openRevT} yorum kaynaklı iş emri birimlerde açık`, tab: 'inhouse' });
       if (!occSplit().today) items.push({ lvl: 'warn', text: 'Bugünün doluluk verisi girilmedi', tab: null, go: 'focusOccupancyEntry()' });
       const plan = (typeof loadActionPlan === 'function') ? loadActionPlan() : null;
       if (cachedReviews.length && !plan) items.push({ lvl: 'info', text: 'Operasyon planı henüz oluşturulmadı', tab: null });
@@ -2974,6 +2980,19 @@
         return false;
       }
       const prefix = t.priority === 'URGENT' ? '[ACİL] ' : '';
+      if (t.source === 'review') {
+        const score = isFinite(t.reviewRating) ? String(Number(t.reviewRating).toFixed(1)).replace('.', ',') + '/10' : '';
+        const rmsg = `${prefix}*YORUM KAYNAKLI İŞ EMRİ*
+• *Tesis:* ${currentHotel.name}
+• *Açılış:* ${t.createdDateStr} ${t.createdTimeStr}
+• *Kaynak:* ${t.reviewPlatform}${score ? ' · ' + score : ''}${t.reviewDateStr ? ' · ' + t.reviewDateStr : ''}
+• *Misafir:* ${t.guest}${t.room && t.room !== '-' ? `\n• *Oda / Alan:* ${t.room}` : ''}
+• *Sorumlu Birimler:* ${deptLabel}
+• *Yapılacak:* ${t.note}${t.reviewQuote ? `\n\n_Misafir yorumu:_ "${t.reviewQuote}"` : ''}`;
+        window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(rmsg)}`, '_blank');
+        showToast(`İş emri ${deptLabel} birimine iletildi.`);
+        return true;
+      }
       const msg = `${prefix}*İŞ EMRİ*
 • *Tesis:* ${currentHotel.name}
 • *Tarih / Saat:* ${t.createdDateStr} ${t.createdTimeStr}
@@ -3084,16 +3103,24 @@
       document.getElementById('qr-cancel-btn').classList.add('hidden');
     }
 
+    window.resolvingTicket = null;
     function resolveTicket(id) {
       const t = inHouseTickets.find(x => x.id === id);
       if (!t) return;
+      if (t.source === 'review' && window.resolvingTicket !== id) { window.resolvingTicket = id; renderTickets(); setTimeout(() => { const n = document.getElementById('tk-res-' + id); if (n) n.focus(); }, 30); return; }
+      if (t.source === 'review') {
+        const n = document.getElementById('tk-res-' + id);
+        t.resolutionNote = n ? n.value.trim() : '';
+        window.resolvingTicket = null;
+      }
       t.status = 'RESOLVED';
       t.resolvedMinutes = Math.max(1, Math.round((Date.now() - t.createdAt) / 60000));
       localStorage.setItem(getStorageKey('tickets'), JSON.stringify(inHouseTickets));
       if (currentHotel) pushHotelStateToCloud(currentHotel.id);
       renderTickets();
       renderReportsSummary();
-      showToast(`Oda ${t.room} talebi ${t.resolvedMinutes} dakikada tamamlandı.`);
+      if (typeof renderFilteredReviews === 'function' && t.source === 'review') renderFilteredReviews();
+      showToast(t.source === 'review' ? `Yorum kaynaklı iş emri çözüldü (${fmtDuration(t.resolvedMinutes)}). Yoruma yanıt verirken "Çözüldü bilgisi" ekleyebilirsiniz.` : `Oda ${t.room} talebi ${t.resolvedMinutes} dakikada tamamlandı.`);
     }
 
     function deleteTicket(id) {
@@ -3133,13 +3160,11 @@
         openBadge.classList.add('hidden');
       }
 
+      const avgOfMins = arr => arr.length ? arr.reduce((a, b) => a + b.resolvedMinutes, 0) / arr.length : null;
       const resolved = visibleTickets.filter(t => t.status === 'RESOLVED' && t.resolvedMinutes);
-      if (resolved.length > 0) {
-        const avgMin = Math.round(resolved.reduce((a, b) => a + b.resolvedMinutes, 0) / resolved.length);
-        document.getElementById('sla-avg-badge').textContent = `Ort. Çözüm: ${avgMin} dk`;
-      } else {
-        document.getElementById('sla-avg-badge').textContent = `Ort. Çözüm: -`;
-      }
+      const roomAvg = avgOfMins(resolved.filter(t => t.source !== 'review'));
+      const revAvg = avgOfMins(resolved.filter(t => t.source === 'review'));
+      document.getElementById('sla-avg-badge').textContent = `Ort. Çözüm: ${roomAvg === null ? '-' : fmtDuration(roomAvg)}` + (revAvg === null ? '' : ` • Yorum kaynaklı: ${fmtDuration(revAvg)}`);
 
       if (visibleTickets.length === 0) {
         list.innerHTML = emptyState('Açık ya da kapalı iş emri yok', 'Soldaki formdan ilk talebi açtığınızda burada süresiyle birlikte listelenir.');
@@ -3155,28 +3180,42 @@
         const secondaryBadge = t.secondaryDept
           ? `<span class="px-2 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200 font-semibold">+ Ortak: ${esc(t.secondaryDept)}</span>`
           : '';
+        const isRev = t.source === 'review';
+        const revScore = isRev && isFinite(t.reviewRating) ? String(Number(t.reviewRating).toFixed(1)).replace('.', ',') : '';
+        const resolving = isRev && window.resolvingTicket === t.id && t.status === 'OPEN';
         return `
-          <div class="p-3 rounded border ${esc(isUrgent ? 'border-rose-400 bg-rose-50/40' : (t.status === 'OPEN' ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200 bg-slate-50'))} flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div class="space-y-0.5">
+          <div id="tk-${esc(t.id)}" class="p-3 rounded border ${esc(isUrgent ? 'border-rose-400 bg-rose-50/40' : (t.status === 'OPEN' ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200 bg-slate-50'))} text-xs space-y-2">
+           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="space-y-0.5 min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
                 ${urgentBadge}
-                <span class="px-2 py-0.5 rounded bg-slate-900 text-white font-semibold tabular-nums">Oda ${esc(t.room)}</span>
+                ${isRev ? `<button onclick="openReviewById('${esc(t.reviewId)}')" title="Yorumu göster" class="px-2 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200 font-semibold hover:underline">Yorumdan · ${esc(t.reviewPlatform)}${revScore ? ' ' + esc(revScore) : ''}</button>` : ''}
+                ${!isRev || (t.room && t.room !== '-') ? `<span class="px-2 py-0.5 rounded bg-slate-900 text-white font-semibold tabular-nums">${isRev ? '' : 'Oda '}${esc(t.room)}</span>` : ''}
                 <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-semibold">${esc(t.dept)}</span>
                 ${secondaryBadge}
                 <span class="font-medium text-slate-800">${esc(t.guest)}</span>
                 <span class="px-2 py-0.5 rounded bg-slate-200/70 text-slate-700 text-[11px] font-medium tabular-nums">${esc(dtLabel)}</span>
               </div>
-              <p class="text-slate-700">${esc(t.note)}</p>
+              <p class="text-slate-700 break-words">${esc(t.note)}</p>
+              ${isRev && t.resolutionNote ? `<p class="text-[11px] text-emerald-800"><span class="font-semibold">Yapılan:</span> ${esc(t.resolutionNote)}</p>` : ''}
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${t.status === 'OPEN' 
                 ? `<button onclick="resolveTicket('${esc(t.id)}')" class="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded transition">Çözüldü İşaretle</button>`
-                : `<span class="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold rounded tabular-nums">${esc(t.resolvedMinutes)} dk'da çözüldü</span>`
+                : `<span class="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold rounded tabular-nums">Çözüldü · ${esc(fmtDuration(t.resolvedMinutes))}</span>`
               }
               <button onclick="forwardTicket('${esc(t.id)}')" class="px-2 py-1 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded text-[11px] font-medium">Birime İlet</button>
               <button onclick="editTicket('${esc(t.id)}')" class="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-100 rounded text-[11px] font-medium">Düzenle</button>
               <button onclick="deleteTicket('${esc(t.id)}')" class="px-2 py-1 text-slate-400 hover:text-rose-600 rounded">Sil</button>
             </div>
+           </div>
+           ${resolving ? `<div class="flex flex-col sm:flex-row gap-2 p-2 rounded bg-white border border-emerald-200">
+              <input id="tk-res-${esc(t.id)}" type="text" placeholder="Ne yapıldı? (isteğe bağlı — örn: Klima değiştirildi, ekip bilgilendirildi)" onkeydown="if(event.key==='Enter')resolveTicket('${esc(t.id)}')" class="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs">
+              <div class="flex gap-1.5">
+                <button onclick="resolveTicket('${esc(t.id)}')" class="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded">Kaydet ve kapat</button>
+                <button onclick="window.resolvingTicket=null;renderTickets()" class="px-2 py-1.5 text-slate-500 hover:text-slate-800">Vazgeç</button>
+              </div>
+            </div>` : ''}
           </div>
         `;
       }).join('');
@@ -4418,6 +4457,9 @@
           oneLineNote,
           revCount: revs.length, negCount: negRevs.length, posCount: revs.length - negRevs.length,
           tixCount: tix.length, openTix, opsCount: ops.length, ops7, trend,
+          revTixCount: tix.filter(t => t.source === 'review').length,
+          revTixOpen: tix.filter(t => t.source === 'review' && t.status === 'OPEN').length,
+          revTixAvg: (() => { const d = tix.filter(t => t.source === 'review' && t.status === 'RESOLVED' && t.resolvedMinutes); return d.length ? d.reduce((a, t) => a + t.resolvedMinutes, 0) / d.length : null; })(),
           lastNegText: revText(lastNeg), lastPosText: revText(lastPos)
         });
       });
@@ -4482,6 +4524,7 @@
             ${stat('İş emri', d.tixCount, d.openTix ? `${d.openTix} açık` : (d.tixCount ? 'hepsi kapalı' : ''), d.openTix ? 'text-amber-700' : 'text-slate-900')}
             ${stat('Birim kaydı', d.opsCount, d.opsCount ? `son 7 gün: ${d.ops7}` : '')}
           </div>
+          ${d.revTixCount ? `<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] px-2 py-1.5 rounded bg-violet-50 border border-violet-100 text-violet-900"><span class="font-semibold">Yorumdan iş emri: ${d.revTixCount}</span>${d.revTixOpen ? `<span class="text-amber-700 font-semibold">• ${d.revTixOpen} açık</span>` : '<span class="text-emerald-700">• hepsi çözüldü</span>'}${d.revTixAvg !== null ? `<span>• ort. çözüm ${esc(fmtDuration(d.revTixAvg))}</span>` : ''}</div>` : ''}
           ${d.lastNegText ? `<div class="p-2 rounded bg-rose-50/60 border border-rose-100"><div class="text-[10px] font-semibold text-rose-700 mb-0.5">Son şikayet</div><p class="text-slate-700 line-clamp-2">${esc(d.lastNegText)}</p></div>` : ''}
           ${d.lastPosText ? `<div class="p-2 rounded bg-emerald-50/60 border border-emerald-100"><div class="text-[10px] font-semibold text-emerald-700 mb-0.5">Son olumlu yorum</div><p class="text-slate-700 line-clamp-2">${esc(d.lastPosText)}</p></div>` : ''}
           ${d.revCount && !activeStaffDept ? `<button onclick="openDeptReviews('${esc(d.dept)}')" class="text-[11px] font-semibold text-blue-700 hover:underline no-print">Bu birimin yorumlarını gör →</button>` : ''}
@@ -4524,7 +4567,9 @@
       }
       const status = document.getElementById('filter-status').value;
 
+      const tmapF = status === 'URGENT_NOTICKET' ? reviewTicketMap() : null;
       return cachedReviews.filter(r => {
+        if (status === "URGENT_NOTICKET" && !reviewNeedsTicket(r, tmapF)) return false;
         if (selectedChannel !== "ALL" && r.platform !== selectedChannel) return false;
         if (dept !== "ALL" && canonicalDeptName(r.department) !== canonicalDeptName(dept)) return false;
         if (status === "URGENT" && !(Number(r.rating) < 6.5 || r.sentiment === 'Negatif')) return false;
@@ -4547,6 +4592,140 @@
       return 'https://www.trivago.com.tr';
     }
 
+    // ===== Yorumdan iş emri =====
+    function fmtDuration(min) {
+      if (min === null || min === undefined) return '-';
+      min = Math.max(1, Math.round(min));
+      if (min < 60) return `${min} dk`;
+      if (min < 48 * 60) { const h = min / 60; return `${(h < 10 ? h.toFixed(1) : Math.round(h)).toString().replace('.', ',')} sa`; }
+      return `${Math.round(min / 1440)} gün`;
+    }
+    function reviewTicketMap() {
+      const m = new Map();
+      (inHouseTickets || []).forEach(t => { if (t.reviewId) m.set(String(t.reviewId), t); });
+      return m;
+    }
+    function isCriticalReview(r) { return Number(r.rating) < 6.5 || r.sentiment === 'Negatif'; }
+    function reviewNeedsTicket(r, tmap) {
+      if (!isCriticalReview(r)) return false;
+      if ((tmap || reviewTicketMap()).has(String(r.id))) return false;
+      const d = new Date(r.created_at || r.review_date);
+      return isNaN(d) || (Date.now() - d.getTime()) <= 30 * 86400000;
+    }
+    window.openTicketForms = window.openTicketForms || new Set();
+    function toggleReviewTicketForm(id) {
+      id = String(id);
+      if (window.openTicketForms.has(id)) window.openTicketForms.delete(id); else window.openTicketForms.add(id);
+      renderFilteredReviews();
+      if (window.openTicketForms.has(id)) setTimeout(() => { const n = document.getElementById('tf-note-' + id); if (n) n.focus({ preventScroll: true }); }, 50);
+    }
+    function reviewTicketFormHtml(r) {
+      const id = esc(r.id);
+      const deptOpts = (document.getElementById('qr-dept') || { innerHTML: '' }).innerHTML;
+      const secOpts = (document.getElementById('qr-secondary-dept') || { innerHTML: '' }).innerHTML;
+      const summary = String(r.ai_summary || r.translated_text || r.original_text || '').trim();
+      const urgent = Number(r.rating) < 4;
+      return `
+            <div class="px-3.5 py-3 bg-amber-50/50 border-t border-amber-200 space-y-2.5" data-ticket-form="${id}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-[11px] font-bold text-slate-800">Bu yorumdan iş emri aç</div>
+                <button type="button" onclick="toggleReviewTicketForm('${id}')" class="text-[11px] text-slate-500 hover:text-slate-800">Vazgeç</button>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Sorumlu birim</label><select id="tf-dept-${id}" class="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs">${deptOpts}</select></div>
+                <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Ortak birim</label><select id="tf-sec-${id}" class="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs">${secOpts}</select></div>
+                <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Öncelik</label><select id="tf-pri-${id}" class="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-semibold"><option value="NORMAL"${urgent ? '' : ' selected'}>Normal</option><option value="URGENT"${urgent ? ' selected' : ''}>Acil</option></select></div>
+                <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Oda / alan (isteğe bağlı)</label><input id="tf-room-${id}" type="text" placeholder="Örn: 204 / Restoran" class="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"></div>
+              </div>
+              <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Birime not</label><textarea id="tf-note-${id}" rows="2" class="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs leading-relaxed">${esc(summary)}</textarea></div>
+              <div class="flex flex-wrap gap-2 justify-end">
+                <button type="button" onclick="createTicketFromReview('${id}', false)" class="px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[11px]">İş emri aç</button>
+                <button type="button" onclick="createTicketFromReview('${id}', true)" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-[11px]">Aç ve WhatsApp'tan ilet</button>
+              </div>
+            </div>`;
+    }
+    function presetReviewTicketForm(r) {
+      const id = String(r.id);
+      const d = document.getElementById('tf-dept-' + id);
+      if (d) {
+        const opt = Array.from(d.options).find(o => canonicalDeptName(o.value) === canonicalDeptName(r.department));
+        if (opt) d.value = opt.value;
+      }
+    }
+    function createTicketFromReview(reviewId, forward) {
+      const id = String(reviewId);
+      const r = cachedReviews.find(x => String(x.id) === id);
+      if (!r) return;
+      if (reviewTicketMap().has(id)) { showToast('Bu yorum için zaten bir iş emri var.'); return; }
+      const dept = document.getElementById('tf-dept-' + id).value;
+      const secRaw = document.getElementById('tf-sec-' + id).value;
+      const secondaryDept = (secRaw && secRaw.toLowerCase() !== String(dept).toLowerCase()) ? secRaw : '';
+      const note = document.getElementById('tf-note-' + id).value.trim();
+      if (!dept) { showToast('Sorumlu birimi seçin.'); return; }
+      if (!note) { showToast('Birime iletilecek notu yazın.'); return; }
+      const now = new Date();
+      const rd = new Date(r.review_date || r.created_at);
+      const ticket = {
+        id: 't-' + Date.now(),
+        room: document.getElementById('tf-room-' + id).value.trim() || '-',
+        priority: document.getElementById('tf-pri-' + id).value || 'NORMAL',
+        dept, secondaryDept,
+        createdByDept: activeStaffDept || 'Genel Müdür',
+        guest: r.guest_name || 'Misafir',
+        note,
+        status: 'OPEN',
+        createdAt: now.getTime(),
+        createdDateStr: now.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+        createdTimeStr: now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+        resolvedMinutes: null,
+        source: 'review',
+        reviewId: id,
+        reviewPlatform: r.platform || '',
+        reviewRating: Number(r.rating),
+        reviewDateStr: isNaN(rd) ? '' : rd.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }),
+        reviewQuote: String(r.original_text || r.translated_text || '').slice(0, 280)
+      };
+      inHouseTickets.unshift(ticket);
+      localStorage.setItem(getStorageKey('tickets'), JSON.stringify(inHouseTickets));
+      if (currentHotel) pushHotelStateToCloud(currentHotel.id);
+      window.openTicketForms.delete(id);
+      renderTickets();
+      renderReportsSummary();
+      renderFilteredReviews();
+      const deptLabel = secondaryDept ? `${dept} + ${secondaryDept}` : dept;
+      if (forward) { if (!forwardTicketMessage(ticket)) showToast(`İş emri açıldı: ${deptLabel}. WhatsApp ile iletilemedi.`); }
+      else showToast(`İş emri açıldı: ${deptLabel}.`);
+    }
+    function flashEl(el, color) {
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.style.transition = 'outline-color .4s'; el.style.outline = `2px solid ${color || '#fcd34d'}`; el.style.outlineOffset = '2px';
+      setTimeout(() => { el.style.outlineColor = 'transparent'; }, 1500);
+      setTimeout(() => { el.style.outline = ''; el.style.outlineOffset = ''; el.style.transition = ''; }, 2000);
+    }
+    function openTicketById(tid) {
+      switchMainTab('inhouse');
+      setTimeout(() => flashEl(document.getElementById('tk-' + tid)), 60);
+    }
+    function openReviewById(rid) {
+      switchMainTab('reviews');
+      selectChannelTab('ALL');
+      const s1 = document.getElementById('filter-search'); if (s1) s1.value = '';
+      const st = document.getElementById('filter-status'); if (st) st.value = 'ALL';
+      const dp = document.getElementById('filter-dept'); if (dp && !dp.disabled) dp.value = 'ALL';
+      const list = getFilteredReviews();
+      const idx = list.findIndex(r => String(r.id) === String(rid));
+      if (idx < 0) { renderFilteredReviews(); showToast('Bu yorum artık listede yok (silinmiş olabilir).'); return; }
+      currentPage = Math.floor(idx / PAGE_SIZE) + 1;
+      renderFilteredReviews();
+      setTimeout(() => flashEl(document.getElementById('rev-' + rid)), 60);
+    }
+    function openNoTicketReviews() {
+      switchMainTab('reviews');
+      const f = document.getElementById('filter-status');
+      if (f) { f.value = 'URGENT_NOTICKET'; f.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+
     function renderFilteredReviews() {
       const listEl = document.getElementById('reviews-list');
       const filtered = getFilteredReviews();
@@ -4567,7 +4746,11 @@
       const startIdx = (currentPage - 1) * PAGE_SIZE;
       const pageItems = filtered.slice(startIdx, startIdx + PAGE_SIZE);
 
+      const tmap = reviewTicketMap();
       listEl.innerHTML = pageItems.map(r => {
+        const linkedT = tmap.get(String(r.id));
+        const tfOpen = !linkedT && window.openTicketForms.has(String(r.id));
+        const needsT = !linkedT && reviewNeedsTicket(r, tmap);
         const targetUrl = r.review_url || resolvePlatformUrl(r.platform);
         const hasDirectLink = !!r.review_url;
         const replyNow = (window.replyDrafts && window.replyDrafts[r.id]) || r.ai_reply_suggestion || '';
@@ -4586,7 +4769,7 @@
         const dateTxt = dObj && !isNaN(dObj) ? dObj.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: dObj.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : '';
 
         return `
-          <div class="rounded-md border ${esc(isUrgent ? 'border-rose-200 border-l-4 border-l-rose-500' : 'border-slate-200')} bg-white text-xs overflow-hidden">
+          <div id="rev-${esc(r.id)}" class="rounded-md border ${esc(isUrgent ? 'border-rose-200 border-l-4 border-l-rose-500' : 'border-slate-200')} bg-white text-xs overflow-hidden">
             <div class="p-3.5 space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -4606,8 +4789,15 @@
               ${showTr ? `<p class="text-[12px] text-slate-500 leading-relaxed ${clamp}"><span class="font-semibold text-blue-700">Çeviri:</span> ${esc(tr)}</p>` : ''}
               ${isOpen && showSummary ? `<p class="text-[11px] text-slate-500"><span class="font-semibold">Özet:</span> ${esc(summary)}</p>` : ''}
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span class="text-[11px] text-slate-400 tabular-nums">Doluluk: %${esc(r.occupancy_rate || '-')}</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] text-slate-400 tabular-nums">Doluluk: %${esc(r.occupancy_rate || '-')}</span>
+                  ${linkedT ? `<button onclick="openTicketById('${esc(linkedT.id)}')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${linkedT.status === 'OPEN' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'} hover:underline">
+                    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/></svg>
+                    İş emri · ${esc(linkedT.dept)} · ${linkedT.status === 'OPEN' ? 'açık' : `çözüldü · ${esc(fmtDuration(linkedT.resolvedMinutes))}`}</button>` : ''}
+                  ${needsT ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">İş emri önerilir</span>' : ''}
+                </div>
                 <div class="flex items-center gap-1.5">
+                  ${linkedT ? '' : `<button onclick="toggleReviewTicketForm('${esc(r.id)}')" class="px-2.5 py-1.5 rounded border ${tfOpen ? 'border-amber-300 bg-amber-100 text-amber-900' : (needsT ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50')} font-semibold text-[11px] transition">İş emri aç</button>`}
                   ${activeStaffDept ? '' : `<button onclick="deleteSingleReview('${esc(r.id)}')" class="px-2 py-1 text-[11px] text-slate-400 hover:text-rose-600 rounded">Sil</button>`}
                   ${activeStaffDept ? '' : (r.is_replied
                     ? `<button onclick="toggleReplyPanel('${esc(r.id)}')" class="px-3 py-1.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold text-[11px]">✓ Yanıtlandı ${isOpen ? '▴' : '▾'}</button>`
@@ -4616,11 +4806,12 @@
               </div>
             </div>
 
+            ${tfOpen ? reviewTicketFormHtml(r) : ''}
             ${activeStaffDept || !isOpen ? '' : `
             <div class="px-3.5 py-3 bg-slate-50 border-t border-slate-200 space-y-2">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-[10px] font-semibold text-slate-500 uppercase mr-1">Yanıt üslubu</span>
-                ${[['professional','Profesyonel'],['warm','Samimi'],['short','Kısa ve Net'],['apology','Özür Odaklı'],['thanks','Teşekkür Odaklı']].map(([k,l]) => `<button type="button" id="tone-${esc(r.id)}-${k}" onclick="rewriteReply('${esc(r.id)}','${k}')" class="reply-tone-btn px-2.5 py-1 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 transition">${l}</button>`).join('')}
+                ${[['professional','Profesyonel'],['warm','Samimi'],['short','Kısa ve Net'],['apology','Özür Odaklı'],['thanks','Teşekkür Odaklı']].concat(linkedT ? [[linkedT.status === 'OPEN' ? 'forwarded' : 'resolved', linkedT.status === 'OPEN' ? '+ Birime iletildi bilgisi' : '+ Çözüldü bilgisi']] : []).map(([k,l]) => `<button type="button" id="tone-${esc(r.id)}-${k}" onclick="rewriteReply('${esc(r.id)}','${k}')" class="reply-tone-btn px-2.5 py-1 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 transition">${l}</button>`).join('')}
                 <button type="button" onclick="resetReply('${esc(r.id)}')" class="px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-500 hover:text-slate-800 underline-offset-2 hover:underline">Orijinale dön</button>
               </div>
               ${langMismatch ? `<div class="flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded border border-amber-300 bg-amber-50 text-[11px] text-amber-900"><span>Bu yanıt yorumun diliyle yazılmamış görünüyor.</span><button type="button" onclick="rewriteReply('${esc(r.id)}','professional')" class="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold">Yorumun diliyle yeniden yaz</button></div>` : ''}
@@ -4635,6 +4826,7 @@
           </div>
         `;
       }).join('');
+      pageItems.forEach(r => { if (window.openTicketForms.has(String(r.id))) presetReviewTicketForm(r); });
     }
 
     window.openReplies = window.openReplies || new Set();
@@ -4672,8 +4864,11 @@
         warm: 'Sıcak, samimi ve içten; otel ekibinin kendi ağzından, abartısız ve doğal; resmi kalıplardan kaçın.',
         short: 'Çok kısa ve net; en fazla 2-3 cümle.',
         apology: 'Önce içten bir özür ve empati; sorunu sahiplen, somut bir adım vaat etmeden iyileştirme için çalışıldığını belirt.',
-        thanks: 'Teşekkür ve takdir odaklı; misafirin güzel sözlerini öne çıkar, tekrar görmekten mutluluk duyacağımızı belirt.'
+        thanks: 'Teşekkür ve takdir odaklı; misafirin güzel sözlerini öne çıkar, tekrar görmekten mutluluk duyacağımızı belirt.',
+        forwarded: 'Profesyonel ve içten; yaşanan aksaklık için özür dile, geri bildirimin ilgili birime iletildiğini ve konunun incelendiğini belirt.',
+        resolved: 'Profesyonel ve içten; yaşanan aksaklık için özür dile, geri bildirim sayesinde ilgili birimin konuyu ele alıp giderdiğini belirt.'
       };
+      const linkedTk = reviewTicketMap().get(String(id));
       const btns = document.querySelectorAll(`[id^="tone-${id}-"]`);
       btns.forEach(b => { b.disabled = true; b.classList.remove('bg-slate-900','text-white'); });
       const active = document.getElementById(`tone-${id}-${tone}`);
@@ -4684,6 +4879,9 @@
           'Sen bir otelin misafir ilişkileri yöneticisisin. Aşağıdaki misafir yorumuna otel adına yayınlanacak bir yanıt yaz.',
           `Yanıtı YORUM METNİNİN YAZILDIĞI DİLDE yaz (kayıtlı dil: ${r.original_lang || 'bilinmiyor'}; emin değilsen yorum metnine bak). Yorum Türkçe değilse yanıtı kesinlikle Türkçe yazma.`,
           `Üslup: ${tones[tone]}`,
+          (tone === 'forwarded' || tone === 'resolved') && linkedTk
+            ? `Bilgi: Bu geri bildirim "${linkedTk.dept}" birimine iletildi${linkedTk.status === 'RESOLVED' ? ' ve çözüldü' : ''}.${linkedTk.resolutionNote ? ' Yapılan işlem: ' + linkedTk.resolutionNote + ' (bunu genel ve misafire uygun bir dille aktar, iç detay verme).' : ''}`
+            : '',
           'Kurallar: Para iadesi, indirim, tazminat veya belirli bir tarih gibi kesin taahhüt verme. Yorumda olmayan bilgi uydurma. Misafir adı biliniyorsa hitap et. Personel ismi geçiyorsa takdiri iletileceğini söyleyebilirsin. SADECE yanıt metnini döndür, başlık veya açıklama ekleme.',
           `Misafir: ${r.guest_name || '-'}`,
           `Puan: ${r.rating ?? '-'}`,
@@ -4859,8 +5057,8 @@
         const tix = inHouseTickets || [];
         const openTix = tix.filter(t => t.status === 'OPEN').length;
         const doneTix = tix.filter(t => t.status === 'RESOLVED');
-        const slaMin = doneTix.filter(t => t.resolvedMinutes).length
-          ? Math.round(doneTix.reduce((a, t) => a + (t.resolvedMinutes || 0), 0) / doneTix.filter(t => t.resolvedMinutes).length) : null;
+        const slaBase = doneTix.filter(t => t.resolvedMinutes && t.source !== 'review');
+        const slaMin = slaBase.length ? Math.round(slaBase.reduce((a, t) => a + t.resolvedMinutes, 0) / slaBase.length) : null;
 
         // ================= KAPAK BANDI =================
         doc.setFillColor(NAVY[0], NAVY[1], NAVY[2]);
@@ -5105,7 +5303,7 @@
             const d = canonicalDeptName(t.dept);
             const o = tm[d] = tm[d] || { d, n: 0, open: 0, urg: 0, mins: [] };
             o.n++; if (t.status === 'OPEN') o.open++; if (t.priority === 'URGENT') o.urg++;
-            if (t.resolvedMinutes) o.mins.push(t.resolvedMinutes);
+            if (t.resolvedMinutes && t.source !== 'review') o.mins.push(t.resolvedMinutes);
           });
           const tRows = Object.values(tm).sort((a, b) => b.n - a.n);
           if (tRows.length) {
