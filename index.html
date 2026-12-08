@@ -630,7 +630,7 @@
         </div>
         <div class="flex items-center gap-3">
           <button id="urgent-alert-badge" onclick="openUrgentReviews()" title="Yanıt bekleyen olumsuz yorumları göster" class="hidden whitespace-nowrap px-2.5 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold transition">0 yanıtsız kritik</button>
-          <span id="open-tickets-badge" class="hidden whitespace-nowrap px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">0 Açık İş Emri</span>
+          <button id="open-tickets-badge" onclick="openOpenTickets()" title="Açık iş emirlerini göster" class="hidden whitespace-nowrap px-2.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-semibold transition">0 Açık İş Emri</button>
           <span id="header-date-display" class="hidden sm:inline text-xs text-slate-500 tabular-nums whitespace-nowrap"></span>
         </div>
       </header>
@@ -4696,9 +4696,9 @@
       if (forward) { if (!forwardTicketMessage(ticket)) showToast(`İş emri açıldı: ${deptLabel}. WhatsApp ile iletilemedi.`); }
       else showToast(`İş emri açıldı: ${deptLabel}.`);
     }
-    function flashEl(el, color) {
+    function flashEl(el, color, noScroll) {
       if (!el) return;
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (!noScroll) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       el.style.transition = 'outline-color .4s'; el.style.outline = `2px solid ${color || '#fcd34d'}`; el.style.outlineOffset = '2px';
       setTimeout(() => { el.style.outlineColor = 'transparent'; }, 1500);
       setTimeout(() => { el.style.outline = ''; el.style.outlineOffset = ''; el.style.transition = ''; }, 2000);
@@ -4706,6 +4706,15 @@
     function openTicketById(tid) {
       switchMainTab('inhouse');
       setTimeout(() => flashEl(document.getElementById('tk-' + tid)), 60);
+    }
+    function openOpenTickets() {
+      switchMainTab('inhouse');
+      setTimeout(() => {
+        const ids = (inHouseTickets || []).filter(t => t.status === 'OPEN').map(t => 'tk-' + t.id);
+        const els = ids.map(id => document.getElementById(id)).filter(Boolean);
+        if (!els.length) { flashEl(document.getElementById('tickets-list')); return; }
+        els.forEach((el, i) => flashEl(el, null, i > 0));
+      }, 60);
     }
     function openReviewById(rid) {
       switchMainTab('reviews');
