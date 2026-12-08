@@ -1364,6 +1364,8 @@
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
+    // onclick="fn(${jsq(x)})" içinde güvenli JS metni: tırnak/ters bölü kaçışlı, sonra HTML kaçışlı
+    function jsq(v) { return esc(JSON.stringify(String(v === null || v === undefined ? '' : v))); }
     function safeUrl(u) {
       const s = String(u || '').trim();
       return /^https?:\/\//i.test(s) ? esc(s) : '#';
@@ -1642,8 +1644,8 @@
           <td class="py-2 px-3 text-slate-600">${esc(a.name)}</td>
           <td class="py-2 px-3 font-mono text-slate-400">••••••</td>
           <td class="py-2 px-3 text-right space-x-1.5">
-            <button onclick="editAdminStaffAccount('${esc(a.id)}')" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-medium">Düzenle</button>
-            <button onclick="deleteAdminStaffAccount('${esc(a.id)}')" class="px-2 py-0.5 rounded border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold">Sil</button>
+            <button onclick="editAdminStaffAccount(${jsq(a.id)})" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-medium">Düzenle</button>
+            <button onclick="deleteAdminStaffAccount(${jsq(a.id)})" class="px-2 py-0.5 rounded border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold">Sil</button>
           </td>
         </tr>
       `).join('');
@@ -2412,13 +2414,13 @@
               </span>
             </td>
             <td class="py-3 px-3 text-right space-x-1">
-              <button onclick="openEditHotelModal('${esc(h.id)}')" class="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-800">
+              <button onclick="openEditHotelModal(${jsq(h.id)})" class="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-800">
                 Düzenle
               </button>
-              <button onclick="toggleHotelStatus('${esc(h.id)}', ${esc(h.is_active)})" class="px-2 py-1 rounded border border-slate-300 hover:bg-slate-100 text-[11px] font-medium">
+              <button onclick="toggleHotelStatus(${jsq(h.id)}, ${esc(h.is_active)})" class="px-2 py-1 rounded border border-slate-300 hover:bg-slate-100 text-[11px] font-medium">
                 ${esc(h.is_active ? 'Durdur' : 'Aktifleştir')}
               </button>
-              <button onclick="deleteHotel('${esc(h.id)}', '${esc(h.name.replace(/'/g, "\\'"))}')" class="px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold">
+              <button onclick="deleteHotel(${jsq(h.id)}, '${esc(h.name.replace(/'/g, "\\'"))}')" class="px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold">
                 Sil
               </button>
             </td>
@@ -2735,8 +2737,8 @@
             <p class="text-slate-800 leading-relaxed break-words">${esc(item.note)}</p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button onclick="editDailyOp('${esc(item.id)}')" class="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-100 rounded text-[11px] font-medium">Düzenle</button>
-            <button onclick="deleteDailyOp('${esc(item.id)}')" class="px-2 py-1 text-slate-400 hover:text-rose-600 rounded">Sil</button>
+            <button onclick="editDailyOp(${jsq(item.id)})" class="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-100 rounded text-[11px] font-medium">Düzenle</button>
+            <button onclick="deleteDailyOp(${jsq(item.id)})" class="px-2 py-1 text-slate-400 hover:text-rose-600 rounded">Sil</button>
           </div>
         </div>`).join('')}
       `).join('') + (rows.length > shown.length ? `
@@ -2937,7 +2939,7 @@
         <div class="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
           <span class="mt-1 w-2 h-2 rounded-full shrink-0 ${esc(dot[a.lvl])}"></span>
           <span class="flex-1 text-slate-700">${esc(a.text)}</span>
-          ${a.tab || a.go ? `<button onclick="${a.go ? esc(a.go) : `switchMainTab('${esc(a.tab)}')`}" class="text-blue-700 font-semibold hover:underline shrink-0">Aç</button>` : ''}
+          ${a.tab || a.go ? `<button onclick="${a.go ? esc(a.go) : `switchMainTab(${jsq(a.tab)})`}" class="text-blue-700 font-semibold hover:underline shrink-0">Aç</button>` : ''}
         </div>`).join('')
         : '<div class="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">Her şey yolunda görünüyor.</div>';
 
@@ -3093,8 +3095,8 @@
             <td class="py-2.5 px-3">${pdCell}</td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${esc(chip[1])}">${esc(chip[0])}</span></td>
             <td class="py-2.5 px-3 text-right space-x-1.5">
-              <button onclick="editCompetitor('${esc(c.id)}')" class="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium">Düzenle</button>
-              <button onclick="deleteCompetitor('${esc(c.id)}')" class="px-2 py-0.5 rounded border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold">Sil</button>
+              <button onclick="editCompetitor(${jsq(c.id)})" class="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium">Düzenle</button>
+              <button onclick="deleteCompetitor(${jsq(c.id)})" class="px-2 py-0.5 rounded border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold">Sil</button>
             </td>
           </tr>
         `;
@@ -3324,7 +3326,7 @@
             <div class="space-y-0.5 min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
                 ${urgentBadge}
-                ${isRev ? `<button onclick="openReviewById('${esc(t.reviewId)}')" title="Yorumu göster" class="px-2 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200 font-semibold hover:underline">Yorumdan · ${esc(t.reviewPlatform)}${revScore ? ' ' + esc(revScore) : ''}</button>` : ''}
+                ${isRev ? `<button onclick="openReviewById(${jsq(t.reviewId)})" title="Yorumu göster" class="px-2 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200 font-semibold hover:underline">Yorumdan · ${esc(t.reviewPlatform)}${revScore ? ' ' + esc(revScore) : ''}</button>` : ''}
                 ${!isRev || (t.room && t.room !== '-') ? `<span class="px-2 py-0.5 rounded bg-slate-900 text-white font-semibold tabular-nums">${isRev ? '' : 'Oda '}${esc(t.room)}</span>` : ''}
                 <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-semibold">${esc(t.dept)}</span>
                 ${secondaryBadge}
@@ -3336,18 +3338,18 @@
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${t.status === 'OPEN' 
-                ? `<button onclick="resolveTicket('${esc(t.id)}')" class="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded transition">Çözüldü İşaretle</button>`
+                ? `<button onclick="resolveTicket(${jsq(t.id)})" class="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded transition">Çözüldü İşaretle</button>`
                 : `<span class="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold rounded tabular-nums">Çözüldü · ${esc(fmtDuration(t.resolvedMinutes))}</span>`
               }
-              <button onclick="forwardTicket('${esc(t.id)}')" class="px-2 py-1 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded text-[11px] font-medium">Birime İlet</button>
-              <button onclick="editTicket('${esc(t.id)}')" class="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-100 rounded text-[11px] font-medium">Düzenle</button>
-              <button onclick="deleteTicket('${esc(t.id)}')" class="px-2 py-1 text-slate-400 hover:text-rose-600 rounded">Sil</button>
+              <button onclick="forwardTicket(${jsq(t.id)})" class="px-2 py-1 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded text-[11px] font-medium">Birime İlet</button>
+              <button onclick="editTicket(${jsq(t.id)})" class="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-100 rounded text-[11px] font-medium">Düzenle</button>
+              <button onclick="deleteTicket(${jsq(t.id)})" class="px-2 py-1 text-slate-400 hover:text-rose-600 rounded">Sil</button>
             </div>
            </div>
            ${resolving ? `<div class="flex flex-col sm:flex-row gap-2 p-2 rounded bg-white border border-emerald-200">
-              <input id="tk-res-${esc(t.id)}" type="text" placeholder="Ne yapıldı? (isteğe bağlı — örn: Klima değiştirildi, ekip bilgilendirildi)" onkeydown="if(event.key==='Enter')resolveTicket('${esc(t.id)}')" class="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs">
+              <input id="tk-res-${esc(t.id)}" type="text" placeholder="Ne yapıldı? (isteğe bağlı — örn: Klima değiştirildi, ekip bilgilendirildi)" onkeydown="if(event.key==='Enter')resolveTicket(${jsq(t.id)})" class="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs">
               <div class="flex gap-1.5">
-                <button onclick="resolveTicket('${esc(t.id)}')" class="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded">Kaydet ve kapat</button>
+                <button onclick="resolveTicket(${jsq(t.id)})" class="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded">Kaydet ve kapat</button>
                 <button onclick="window.resolvingTicket=null;renderTickets()" class="px-2 py-1.5 text-slate-500 hover:text-slate-800">Vazgeç</button>
               </div>
             </div>` : ''}
@@ -3539,11 +3541,11 @@
             <p class="text-slate-700">${esc(g.pref)}</p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button onclick="toggleSpecialDayDone('${esc(g.id)}')" class="px-2 py-1 rounded text-[11px] font-semibold ${esc(g.done ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-white border border-slate-300 text-slate-700')}">
+            <button onclick="toggleSpecialDayDone(${jsq(g.id)})" class="px-2 py-1 rounded text-[11px] font-semibold ${esc(g.done ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-white border border-slate-300 text-slate-700')}">
               ${esc(g.done ? 'Hazırlandı' : 'Onayla')}
             </button>
-            <button onclick="editSpecialDay('${esc(g.id)}')" class="px-2 py-1 border border-slate-300 bg-white rounded text-[11px] font-medium">Düzenle</button>
-            <button onclick="deleteSpecialDay('${esc(g.id)}')" class="px-2 py-1 text-slate-400 hover:text-rose-600">Sil</button>
+            <button onclick="editSpecialDay(${jsq(g.id)})" class="px-2 py-1 border border-slate-300 bg-white rounded text-[11px] font-medium">Düzenle</button>
+            <button onclick="deleteSpecialDay(${jsq(g.id)})" class="px-2 py-1 text-slate-400 hover:text-rose-600">Sil</button>
           </div>
         </div>
       `).join('');
@@ -3619,8 +3621,8 @@
             <span>${esc(l.shift)} — ${esc(l.staff)}</span>
             <div class="flex items-center gap-2">
               <span class="text-[11px] font-normal text-slate-400 tabular-nums">${esc(l.time)}</span>
-              <button onclick="editShiftLog('${esc(l.id)}')" class="text-[11px] text-blue-600 hover:underline">Düzenle</button>
-              <button onclick="deleteShiftLog('${esc(l.id)}')" class="text-[11px] text-rose-600 hover:underline">Sil</button>
+              <button onclick="editShiftLog(${jsq(l.id)})" class="text-[11px] text-blue-600 hover:underline">Düzenle</button>
+              <button onclick="deleteShiftLog(${jsq(l.id)})" class="text-[11px] text-rose-600 hover:underline">Sil</button>
             </div>
           </div>
           <p class="text-slate-700">${esc(l.note)}</p>
@@ -3746,10 +3748,10 @@
             <div class="text-[11px] text-slate-500">Misafir: ${esc(i.guest)} • Bulunma: ${esc(i.foundDate || '-')}</div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button onclick="notifyLostItemWhatsapp('${esc(i.id)}')" class="px-2 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded text-[11px]">WhatsApp</button>
-            <button onclick="openLostReturnModal('${esc(i.id)}')" class="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-100 rounded text-[11px] font-semibold">Teslim Et</button>
-            <button onclick="editLostItem('${esc(i.id)}')" class="px-2 py-1 border border-slate-300 bg-white rounded text-[11px]">Düzenle</button>
-            <button onclick="deleteLostItem('${esc(i.id)}')" class="px-1.5 py-1 text-rose-600 text-[11px]">Sil</button>
+            <button onclick="notifyLostItemWhatsapp(${jsq(i.id)})" class="px-2 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded text-[11px]">WhatsApp</button>
+            <button onclick="openLostReturnModal(${jsq(i.id)})" class="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-100 rounded text-[11px] font-semibold">Teslim Et</button>
+            <button onclick="editLostItem(${jsq(i.id)})" class="px-2 py-1 border border-slate-300 bg-white rounded text-[11px]">Düzenle</button>
+            <button onclick="deleteLostItem(${jsq(i.id)})" class="px-1.5 py-1 text-rose-600 text-[11px]">Sil</button>
           </div>
         </div>
       `).join('') : emptyState('Emanette eşya yok', 'Bulunan eşyayı yukarıdan kaydedin.', 'py-4');
@@ -3762,7 +3764,7 @@
               <b>Teslim Alan:</b> ${esc(i.recipientName)} ${i.recipientNote ? `(${i.recipientNote})` : ''}
             </div>
           </div>
-          <button onclick="deleteLostItem('${esc(i.id)}')" class="text-[11px] text-slate-400 hover:text-rose-600">Sil</button>
+          <button onclick="deleteLostItem(${jsq(i.id)})" class="text-[11px] text-slate-400 hover:text-rose-600">Sil</button>
         </div>
       `).join('') : emptyState('Teslim kaydı yok', '', 'py-4');
     }
@@ -4737,7 +4739,7 @@
           ${deptFinanceHtml(d.dept, finSnap)}
           ${d.lastNegText ? `<div class="p-2 rounded bg-rose-50/60 border border-rose-100"><div class="text-[10px] font-semibold text-rose-700 mb-0.5">Son şikayet</div><p class="text-slate-700 line-clamp-2">${esc(d.lastNegText)}</p></div>` : ''}
           ${d.lastPosText ? `<div class="p-2 rounded bg-emerald-50/60 border border-emerald-100"><div class="text-[10px] font-semibold text-emerald-700 mb-0.5">Son olumlu yorum</div><p class="text-slate-700 line-clamp-2">${esc(d.lastPosText)}</p></div>` : ''}
-          ${d.revCount && !activeStaffDept ? `<button onclick="openDeptReviews('${esc(d.dept)}')" class="text-[11px] font-semibold text-blue-700 hover:underline no-print">Bu birimin yorumlarını gör →</button>` : ''}
+          ${d.revCount && !activeStaffDept ? `<button onclick="openDeptReviews(${jsq(d.dept)})" class="text-[11px] font-semibold text-blue-700 hover:underline no-print">Bu birimin yorumlarını gör →</button>` : ''}
         </div>`;
       }).join('');
     }
@@ -4839,7 +4841,7 @@
             <div class="px-3.5 py-3 bg-amber-50/50 border-t border-amber-200 space-y-2.5" data-ticket-form="${id}">
               <div class="flex items-center justify-between gap-2">
                 <div class="text-[11px] font-bold text-slate-800">Bu yorumdan iş emri aç</div>
-                <button type="button" onclick="toggleReviewTicketForm('${id}')" class="text-[11px] text-slate-500 hover:text-slate-800">Vazgeç</button>
+                <button type="button" onclick="toggleReviewTicketForm(${jsq(r.id)})" class="text-[11px] text-slate-500 hover:text-slate-800">Vazgeç</button>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Sorumlu birim</label><select id="tf-dept-${id}" class="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs">${deptOpts}</select></div>
@@ -4849,8 +4851,8 @@
               </div>
               <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Birime not</label><textarea id="tf-note-${id}" rows="2" class="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs leading-relaxed">${esc(summary)}</textarea></div>
               <div class="flex flex-wrap gap-2 justify-end">
-                <button type="button" onclick="createTicketFromReview('${id}', false)" class="px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[11px]">İş emri aç</button>
-                <button type="button" onclick="createTicketFromReview('${id}', true)" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-[11px]">Aç ve WhatsApp'tan ilet</button>
+                <button type="button" onclick="createTicketFromReview(${jsq(r.id)}, false)" class="px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[11px]">İş emri aç</button>
+                <button type="button" onclick="createTicketFromReview(${jsq(r.id)}, true)" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-[11px]">Aç ve WhatsApp'tan ilet</button>
               </div>
             </div>`;
     }
@@ -5010,17 +5012,17 @@
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-[11px] text-slate-400 tabular-nums">Doluluk: %${esc(r.occupancy_rate || '-')}</span>
-                  ${linkedT ? `<button onclick="openTicketById('${esc(linkedT.id)}')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${linkedT.status === 'OPEN' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'} hover:underline">
+                  ${linkedT ? `<button onclick="openTicketById(${jsq(linkedT.id)})" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${linkedT.status === 'OPEN' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'} hover:underline">
                     <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/></svg>
                     İş emri · ${esc(linkedT.dept)} · ${linkedT.status === 'OPEN' ? 'açık' : `çözüldü · ${esc(fmtDuration(linkedT.resolvedMinutes))}`}</button>` : ''}
                   ${needsT ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">İş emri önerilir</span>' : ''}
                 </div>
                 <div class="flex items-center gap-1.5">
-                  ${linkedT ? '' : `<button onclick="toggleReviewTicketForm('${esc(r.id)}')" class="px-2.5 py-1.5 rounded border ${tfOpen ? 'border-amber-300 bg-amber-100 text-amber-900' : (needsT ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50')} font-semibold text-[11px] transition">İş emri aç</button>`}
-                  ${activeStaffDept ? '' : `<button onclick="deleteSingleReview('${esc(r.id)}')" class="px-2 py-1 text-[11px] text-slate-400 hover:text-rose-600 rounded">Sil</button>`}
+                  ${linkedT ? '' : `<button onclick="toggleReviewTicketForm(${jsq(r.id)})" class="px-2.5 py-1.5 rounded border ${tfOpen ? 'border-amber-300 bg-amber-100 text-amber-900' : (needsT ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50')} font-semibold text-[11px] transition">İş emri aç</button>`}
+                  ${activeStaffDept ? '' : `<button onclick="deleteSingleReview(${jsq(r.id)})" class="px-2 py-1 text-[11px] text-slate-400 hover:text-rose-600 rounded">Sil</button>`}
                   ${activeStaffDept ? '' : (r.is_replied
-                    ? `<button onclick="toggleReplyPanel('${esc(r.id)}')" class="px-3 py-1.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold text-[11px]">✓ Yanıtlandı ${isOpen ? '▴' : '▾'}</button>`
-                    : `<button onclick="toggleReplyPanel('${esc(r.id)}')" class="px-3 py-1.5 rounded ${isOpen ? 'border border-slate-300 bg-white text-slate-700' : 'bg-slate-900 hover:bg-slate-800 text-white'} font-semibold text-[11px] transition">${isOpen ? 'Kapat ▴' : 'Yanıtla ▾'}</button>`)}
+                    ? `<button onclick="toggleReplyPanel(${jsq(r.id)})" class="px-3 py-1.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold text-[11px]">✓ Yanıtlandı ${isOpen ? '▴' : '▾'}</button>`
+                    : `<button onclick="toggleReplyPanel(${jsq(r.id)})" class="px-3 py-1.5 rounded ${isOpen ? 'border border-slate-300 bg-white text-slate-700' : 'bg-slate-900 hover:bg-slate-800 text-white'} font-semibold text-[11px] transition">${isOpen ? 'Kapat ▴' : 'Yanıtla ▾'}</button>`)}
                 </div>
               </div>
             </div>
@@ -5030,13 +5032,13 @@
             <div class="px-3.5 py-3 bg-slate-50 border-t border-slate-200 space-y-2">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-[10px] font-semibold text-slate-500 uppercase mr-1">Yanıt üslubu</span>
-                ${[['professional','Profesyonel'],['warm','Samimi'],['short','Kısa ve Net'],['apology','Özür Odaklı'],['thanks','Teşekkür Odaklı']].concat(linkedT ? [[linkedT.status === 'OPEN' ? 'forwarded' : 'resolved', linkedT.status === 'OPEN' ? '+ Birime iletildi bilgisi' : '+ Çözüldü bilgisi']] : []).map(([k,l]) => `<button type="button" id="tone-${esc(r.id)}-${k}" onclick="rewriteReply('${esc(r.id)}','${k}')" class="reply-tone-btn px-2.5 py-1 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 transition">${l}</button>`).join('')}
-                <button type="button" onclick="resetReply('${esc(r.id)}')" class="px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-500 hover:text-slate-800 underline-offset-2 hover:underline">Orijinale dön</button>
+                ${[['professional','Profesyonel'],['warm','Samimi'],['short','Kısa ve Net'],['apology','Özür Odaklı'],['thanks','Teşekkür Odaklı']].concat(linkedT ? [[linkedT.status === 'OPEN' ? 'forwarded' : 'resolved', linkedT.status === 'OPEN' ? '+ Birime iletildi bilgisi' : '+ Çözüldü bilgisi']] : []).map(([k,l]) => `<button type="button" id="tone-${esc(r.id)}-${k}" onclick="rewriteReply(${jsq(r.id)},'${k}')" class="reply-tone-btn px-2.5 py-1 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 transition">${l}</button>`).join('')}
+                <button type="button" onclick="resetReply(${jsq(r.id)})" class="px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-500 hover:text-slate-800 underline-offset-2 hover:underline">Orijinale dön</button>
               </div>
-              ${langMismatch ? `<div class="flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded border border-amber-300 bg-amber-50 text-[11px] text-amber-900"><span>Bu yanıt yorumun diliyle yazılmamış görünüyor.</span><button type="button" onclick="rewriteReply('${esc(r.id)}','professional')" class="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold">Yorumun diliyle yeniden yaz</button></div>` : ''}
+              ${langMismatch ? `<div class="flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded border border-amber-300 bg-amber-50 text-[11px] text-amber-900"><span>Bu yanıt yorumun diliyle yazılmamış görünüyor.</span><button type="button" onclick="rewriteReply(${jsq(r.id)},'professional')" class="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold">Yorumun diliyle yeniden yaz</button></div>` : ''}
               <div class="flex flex-col sm:flex-row items-stretch gap-2">
-                <textarea id="reply-box-${esc(r.id)}" rows="3" oninput="saveReplyDraft('${esc(r.id)}', this.value)" class="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white text-slate-800 leading-relaxed">${esc(replyNow)}</textarea>
-                <button onclick="copyAndOpenPlatform('${esc(r.id)}', '${esc(targetUrl)}')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded text-xs transition shrink-0 sm:self-start">
+                <textarea id="reply-box-${esc(r.id)}" rows="3" oninput="saveReplyDraft(${jsq(r.id)}, this.value)" class="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white text-slate-800 leading-relaxed">${esc(replyNow)}</textarea>
+                <button onclick="copyAndOpenPlatform(${jsq(r.id)}, ${jsq(targetUrl)})" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded text-xs transition shrink-0 sm:self-start">
                   ${r.is_replied ? 'Tekrar Kopyala & Aç' : (hasDirectLink ? 'Yanıtı Kopyala & Yoruma Git' : 'Yanıtı Kopyala & Kanalı Aç')}
                 </button>
               </div>
