@@ -133,6 +133,15 @@
           <div id="edit-other-links-container" class="space-y-2"></div>
         </div>
 
+        <!-- Özellik anahtarları (sadece yönetici değiştirebilir) -->
+        <div class="p-3 rounded bg-violet-50/60 border border-violet-200 space-y-2">
+          <div>
+            <label class="text-[11px] font-bold text-violet-900 uppercase">Özellikler &amp; Deneme Erişimi</label>
+            <p class="text-[10px] text-violet-800/80 mt-0.5">İşaretli özellikler sadece bu otelde açılır. Diğer oteller görmez.</p>
+          </div>
+          <div id="edit-hotel-features" class="space-y-1.5"></div>
+        </div>
+
         <p class="text-[10px] text-slate-500 p-2 rounded bg-slate-50 border border-slate-200">Departman hesaplarını eklemek, parolasını değiştirmek ya da silmek için sayfadaki <b>Tesis Departmanları</b> bölümünü kullanın.</p>
 
         <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
@@ -2015,7 +2024,57 @@
       return { type: 'none' };
     }
 
+    // ===== Özellik anahtarları & beta sitesi =====
+    // Yeni bir özellik geliştirirken buraya ekle; kod içinde hasFeature('anahtar') ile kontrol et.
+    const FEATURES = [
+      { key: 'beta', label: 'Test oteli', hint: 'Deneme sitesine (/beta) bu otelle giriş yapılabilir.' },
+      { key: 'forecast', label: 'Forecast', hint: 'Geliştiriliyor. Açık olsa da henüz bir ekranı yok.' }
+    ];
+    const IS_BETA_SITE = /\/beta(\/|$|\/index\.html)/.test(location.pathname);
+    const LIVE_SITE_URL = location.pathname.replace(/\/beta(\/.*)?$/, '/');
+    function hotelFeatures(h) { const f = h && h.features; return (f && typeof f === 'object') ? f : {}; }
+    function hasFeature(key, h = currentHotel) { return !!hotelFeatures(h)[key]; }
+    function featureChipsHtml(h) {
+      return FEATURES.filter(f => hasFeature(f.key, h)).map(f =>
+        `<span class="px-1.5 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200 text-[10px] font-semibold">${esc(f.label)}</span>`).join(' ');
+    }
+    function renderFeatureCheckboxes(h) {
+      const box = document.getElementById('edit-hotel-features');
+      if (!box) return;
+      box.innerHTML = FEATURES.map(f => `
+        <label class="flex items-start gap-2 text-xs cursor-pointer">
+          <input type="checkbox" data-feature="${esc(f.key)}" ${hasFeature(f.key, h) ? 'checked' : ''} class="mt-0.5 accent-violet-700">
+          <span><b class="text-slate-900">${esc(f.label)}</b> <span class="text-slate-500">· ${esc(f.hint)}</span></span>
+        </label>`).join('');
+    }
+    function collectFeatureCheckboxes(prev) {
+      const out = { ...hotelFeatures({ features: prev }) };
+      document.querySelectorAll('#edit-hotel-features input[data-feature]').forEach(cb => {
+        if (cb.checked) out[cb.dataset.feature] = true; else delete out[cb.dataset.feature];
+      });
+      return out;
+    }
+    function applyBetaChrome() {
+      if (!IS_BETA_SITE) return;
+      document.title = '[DENEME] ' + document.title;
+      document.head.insertAdjacentHTML('beforeend', '<meta name="robots" content="noindex,nofollow">');
+      const bar = document.createElement('div');
+      bar.id = 'beta-bar';
+      bar.className = 'no-print sticky top-0 z-[60] w-full bg-violet-700 text-white text-[11px] font-semibold px-3 py-1.5 flex items-center justify-center gap-3';
+      bar.innerHTML = `<span>DENEME SÜRÜMÜ · Müşteriler bu sürümü görmez. Sadece test otelleriyle giriş yapılabilir.</span><a href="${esc(LIVE_SITE_URL)}" class="underline decoration-white/50 hover:decoration-white whitespace-nowrap">Canlı siteye git →</a>`;
+      document.body.prepend(bar);
+    }
+    // Beta sitesinde sadece "Test oteli" işaretli otellere izin ver
+    async function betaAccessAllowed(ws) {
+      if (!IS_BETA_SITE || ws.type === 'admin' || hasFeature('beta', ws.hotel)) return true;
+      try { await sb.auth.signOut(); } catch (_) {}
+      showToast('Bu otel deneme sürümüne kapalı. Canlı siteye yönlendiriliyorsunuz…');
+      setTimeout(() => { location.href = LIVE_SITE_URL; }, 1800);
+      return false;
+    }
+
     async function openWorkspace(ws, user) {
+      if (!(await betaAccessAllowed(ws))) return;
       hydrateLocalFromHotelCloud(ws.hotel);
       currentHotel = ws.hotel;
       if (ws.type === 'staff') {
@@ -2261,6 +2320,7 @@
             <td class="py-3 px-3">
               <div class="font-semibold text-slate-900">${esc(h.name)}</div>
               <div class="text-[11px] text-slate-500">${esc(h.total_rooms)} Oda</div>
+              ${featureChipsHtml(h) ? `<div class="flex flex-wrap gap-1 mt-1">${featureChipsHtml(h)}</div>` : ''}
             </td>
             <td class="py-3 px-3">
               <div class="font-medium text-slate-700">${esc(h.manager_email)}</div>
@@ -2308,6 +2368,7 @@
       document.getElementById('edit-hotel-booking').value = h.booking_url || '';
       document.getElementById('edit-hotel-google').value = h.google_url || '';
       document.getElementById('edit-hotel-tripadvisor').value = extras.tripadvisor_url || '';
+      renderFeatureCheckboxes(h);
 
       const linkContainer = document.getElementById('edit-other-links-container');
       linkContainer.innerHTML = '';
@@ -2332,7 +2393,8 @@
         name: document.getElementById('edit-hotel-name').value.trim(),
         total_rooms: parseInt(document.getElementById('edit-hotel-rooms').value),
         booking_url: cleanUrl(document.getElementById('edit-hotel-booking').value),
-        google_url: cleanUrl(document.getElementById('edit-hotel-google').value)
+        google_url: cleanUrl(document.getElementById('edit-hotel-google').value),
+        features: collectFeatureCheckboxes(h && h.features)
       };
       const { error } = await sb.from('hotels').update(updates).eq('id', id);
       if (error) return showToast("Güncelleme hatası: " + error.message);
@@ -5404,6 +5466,7 @@
         if (btn) { btn.disabled = false; btn.textContent = "PDF Raporu İndir"; }
       }
     }
+    applyBetaChrome();
     restoreSession();
   </script>
 </body>
