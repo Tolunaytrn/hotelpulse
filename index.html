@@ -628,6 +628,14 @@
             Departman Karnesi & PDF
           </span>
         </button>
+
+        <button onclick="switchMainTab('finance')" id="main-tab-finance" data-feature-gate="finance" class="gm-only-nav hidden w-full flex items-center justify-between px-3 py-2.5 rounded text-slate-300 hover:bg-slate-900 hover:text-white transition">
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            Finans & Performans <span class="px-1 py-px rounded bg-violet-500/20 text-violet-300 text-[9px] font-bold">BETA</span>
+          </span>
+          <span class="px-1.5 py-0.5 text-[9px] rounded bg-violet-600 text-white font-bold">BETA</span>
+        </button>
       </nav>
 
       <div class="p-3 border-t border-slate-800 space-y-2 text-xs">
@@ -1273,6 +1281,60 @@
         </div>
 
         <!-- ========================================================= -->
+        <!-- 8. FİNANS & PERFORMANS (USALI) — özellik anahtarı: finance -->
+        <!-- ========================================================= -->
+        <div id="panel-finance" class="hidden space-y-4">
+          <div class="bg-white p-5 rounded-md border border-slate-200">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="font-semibold text-slate-900 text-sm">Aylık Finans & Performans <span class="ml-1 px-1.5 py-0.5 text-[9px] rounded bg-violet-100 text-violet-800 font-bold align-middle">BETA</span></h2>
+                <p class="text-[11px] text-slate-500 mt-0.5">USALI formatında aylık özet. Sadece Genel Müdür görür; departman hesapları erişemez.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input type="month" id="fin-month" onchange="renderFinance()" class="px-3 py-1.5 rounded border border-slate-300 text-xs font-semibold tabular-nums">
+                <button onclick="pickFinFile()" class="px-3 py-1.5 rounded bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold inline-flex items-center gap-1.5">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+                  Rapor yükle</button>
+                <button onclick="toggleFinForm()" id="fin-form-btn" class="px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">Elle gir</button>
+                <input type="file" id="fin-file" accept=".xlsx,.xls,.csv,.pdf" class="hidden" onchange="onFinFileChosen(this)">
+              </div>
+            </div>
+            <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+              <span>Muhasebenin aylık raporunu (Excel, CSV veya PDF) olduğu gibi yükleyin; kalemler otomatik eşleşir, siz kontrol edip kaydedersiniz.</span>
+              <button onclick="downloadFinTemplate()" class="text-violet-700 font-semibold hover:underline">Kendi formatınız yoksa: Excel şablonunu indirin</button>
+            </div>
+            <div id="fin-import-status" class="hidden mt-3 text-xs p-2.5 rounded bg-violet-50 border border-violet-200 text-violet-900"></div>
+          </div>
+
+          <form id="fin-form" onsubmit="saveFinanceMonth(event)" class="hidden scroll-mt-16 bg-white p-5 rounded-md border border-violet-200 space-y-4"></form>
+
+          <div id="fin-empty" class="hidden"></div>
+          <div id="fin-body" class="space-y-4">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div id="fin-score" class="bg-white p-5 rounded-md border border-slate-200"></div>
+              <div id="fin-kpis" class="lg:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+              <div class="lg:col-span-3 bg-white p-5 rounded-md border border-slate-200">
+                <h3 class="font-semibold text-slate-900 text-xs uppercase tracking-wider mb-3">Gelir Tablosu (USALI özet)</h3>
+                <div id="fin-pl" class="overflow-x-auto"></div>
+              </div>
+              <div class="lg:col-span-2 bg-white p-5 rounded-md border border-slate-200 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-semibold text-slate-900 text-xs uppercase tracking-wider">Yapay Zekâ Yorumu</h3>
+                  <button onclick="financeAiComment()" id="fin-ai-btn" class="px-2.5 py-1 rounded bg-violet-700 hover:bg-violet-800 text-white text-[11px] font-semibold">Yorumla</button>
+                </div>
+                <div id="fin-ai" class="text-xs text-slate-700 leading-relaxed"><p class="text-slate-400">Bu ayın rakamlarını önceki ay, geçen yıl, misafir yorumları ve iş emirleriyle birlikte yorumlatmak için “Yorumla”ya basın.</p></div>
+              </div>
+            </div>
+            <div class="bg-white p-5 rounded-md border border-slate-200">
+              <h3 class="font-semibold text-slate-900 text-xs uppercase tracking-wider mb-3">Son 12 Ay</h3>
+              <div id="fin-trend" class="overflow-x-auto"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========================================================= -->
         <!-- 7. ULTRA SADE DEPARTMAN KARNESİ & KURUMSAL PDF RAPORU     -->
         <!-- ========================================================= -->
         <div id="panel-reports" class="hidden space-y-4">
@@ -1287,6 +1349,7 @@
               </button>
             </div>
 
+            <div id="dept-fin-strip" class="hidden"></div>
             <div id="dept-summary-strip" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="text-[11px] text-slate-500">En çok ilgi gerektiren birim en üstte. Eğilim: son 30 günün puanı, önceki 30 günle karşılaştırılır.</p>
@@ -1359,7 +1422,8 @@
       crm: "Misafir CRM & Direkt Rezervasyon",
       frontoffice: "Ön Büro Vardiya Defteri & Kayıp Eşya",
       reviews: "Yorum & İtibar Yönetimi",
-      reports: "Departman Karnesi & Kurumsal PDF Raporu"
+      reports: "Departman Karnesi & Kurumsal PDF Raporu",
+      finance: "Finans & Performans (Beta)"
     };
 
     document.getElementById('occ-date').value = localIsoDate();
@@ -1951,7 +2015,8 @@
     }
 
     function switchMainTab(tabName) {
-      const tabs = ['overview', 'inhouse', 'dailyops', 'crm', 'frontoffice', 'reviews', 'reports'];
+      const tabs = ['overview', 'inhouse', 'dailyops', 'crm', 'frontoffice', 'reviews', 'reports', 'finance'];
+      if (tabName === 'finance') { if (!hasFeature('finance') || activeStaffDept) tabName = 'overview'; else setTimeout(loadFinance, 0); }
       tabs.forEach(t => {
         const panel = document.getElementById('panel-' + t);
         const btn = document.getElementById('main-tab-' + t);
@@ -2042,7 +2107,7 @@
     // Yeni bir özellik geliştirirken buraya ekle; kod içinde hasFeature('anahtar') ile kontrol et.
     const FEATURES = [
       { key: 'beta', label: 'Test oteli', hint: 'Deneme sitesine (/beta) bu otelle giriş yapılabilir.' },
-      { key: 'finance', label: 'Finans & Performans', hint: 'Şimdilik sadece deneme sitesinde (/beta) görünür. Sadece GM görür.' },
+      { key: 'finance', label: 'Finans & Performans', hint: 'Aylık gelir-gider (USALI), GOP, RevPAR ve HotelPulse Skoru. Sadece GM görür.' },
       { key: 'forecast', label: 'Forecast', hint: 'Geliştiriliyor. Açık olsa da henüz bir ekranı yok.' }
     ];
     const IS_BETA_SITE = /\/beta(\/|$|\/index\.html)/.test(location.pathname);
@@ -2068,6 +2133,12 @@
         if (cb.checked) out[cb.dataset.feature] = true; else delete out[cb.dataset.feature];
       });
       return out;
+    }
+    // data-feature-gate="anahtar" olan öğeler sadece o özellik açık otellerde (ve GM'e) görünür
+    function applyFeatureGates() {
+      document.querySelectorAll('[data-feature-gate]').forEach(el => {
+        el.classList.toggle('hidden', !!activeStaffDept || !hasFeature(el.dataset.featureGate));
+      });
     }
     function applyBetaChrome() {
       if (!IS_BETA_SITE) return;
@@ -2238,6 +2309,7 @@
         if (syncBar) syncBar.classList.remove('hidden');
         document.getElementById('dept-phones-card').classList.remove('hidden');
         document.getElementById('active-role-label').textContent = "Genel Müdür Yetkisi";
+        applyFeatureGates();
         document.getElementById('active-role-email').textContent = currentHotel.manager_email || '';
         switchMainTab('overview');
       }
@@ -4546,7 +4618,81 @@
       return result;
     }
 
+    // ---------- Finans → Karne & PDF köprüsü (özellik: finance, sadece GM) ----------
+    function financeVisible() { return !!currentHotel && !activeStaffDept && hasFeature('finance'); }
+    let _finEnsure = null;
+    function ensureFinanceLoaded() {
+      if (!financeVisible()) return Promise.resolve(false);
+      if (financeLoadedFor === currentHotel.id) return Promise.resolve(true);
+      if (_finEnsure) return _finEnsure;
+      const since = finShift(finMonthKey(new Date()), -25) + '-01';
+      _finEnsure = sb.from('monthly_financials').select('month,data,note,updated_at').eq('hotel_id', currentHotel.id).gte('month', since).order('month', { ascending: true })
+        .then(({ data, error }) => { _finEnsure = null; if (error) return false; financeRows = data || []; financeLoadedFor = currentHotel.id; return true; });
+      return _finEnsure;
+    }
+    // En son verisi girilmiş ay (son 3 ay içinde) ve departman bazlı finans görünümü
+    function financeSnapshot() {
+      if (!financeVisible() || financeLoadedFor !== currentHotel.id || !financeRows.length) return null;
+      const last = financeRows[financeRows.length - 1];
+      const key = String(last.month).slice(0, 7);
+      if (key < finShift(finMonthKey(new Date()), -3)) return null;
+      const prev = finRow(finShift(key, -1));
+      const d = last.data || {}, pd = prev ? prev.data || {} : null;
+      const k = computeFinance(d), kp = pd ? computeFinance(pd) : null;
+      const cur = finCur(d);
+      const n = (o, f) => o && isFinite(Number(o[f])) ? Number(o[f]) : 0;
+      const has = (o, f) => !!o && o[f] !== undefined && o[f] !== null && o[f] !== '';
+      const margin = (o, r, e) => has(o, r) && n(o, r) > 0 ? (n(o, r) - n(o, e)) / n(o, r) : null;
+      const rooms = has(d, 'rev_rooms') ? { title: 'Oda departmanı (Ön Büro + Kat Hizmetleri ortak)', rev: n(d, 'rev_rooms'), exp: n(d, 'exp_rooms'), margin: margin(d, 'rev_rooms', 'exp_rooms'), prevMargin: margin(pd, 'rev_rooms', 'exp_rooms'), extra: k.adr !== null ? `ADR ${fmtMoney(k.adr, cur)} · Doluluk ${fmtPct(k.occ)}` : '' } : null;
+      const depts = {
+        'Ön Büro': rooms, 'Kat Hizmetleri': rooms,
+        'F&B': has(d, 'rev_fnb') ? { title: 'Yiyecek & İçecek', rev: n(d, 'rev_fnb'), exp: n(d, 'exp_fnb'), margin: margin(d, 'rev_fnb', 'exp_fnb'), prevMargin: margin(pd, 'rev_fnb', 'exp_fnb'), extra: k.fnbCostPct !== null ? `Malzeme maliyeti ${fmtPct(k.fnbCostPct)}` : '' } : null,
+        'Spa': has(d, 'rev_other') ? { title: 'Diğer departmanlar (Spa dahil)', rev: n(d, 'rev_other'), exp: n(d, 'exp_other'), margin: margin(d, 'rev_other', 'exp_other'), prevMargin: margin(pd, 'rev_other', 'exp_other'), extra: '' } : null,
+        'Teknik Servis': has(d, 'und_pom') ? { title: 'Bakım-onarım gideri', cost: n(d, 'und_pom'), costPct: k.totalRev ? n(d, 'und_pom') / k.totalRev : null, prevCost: has(pd, 'und_pom') ? n(pd, 'und_pom') : null, extra: has(d, 'und_util') ? `Enerji ${fmtMoney(n(d, 'und_util'), cur, true)}` : '' } : null
+      };
+      const score = computeHotelScore(k, finGuestOps(key));
+      return { key, label: finMonthLabel(key), cur, k, kp, depts, score, prevKey: prev ? finShift(key, -1) : null };
+    }
+    function deptFinanceHtml(dept, snap) {
+      const f = snap && snap.depts[canonicalDeptName(dept)];
+      if (!f) return '';
+      const mDelta = f.prevMargin !== null && f.prevMargin !== undefined && f.margin !== null ? finDelta(f.margin, f.prevMargin, { pct: true }) : '';
+      const body = f.cost !== undefined
+        ? `<div class="flex flex-wrap gap-x-3 gap-y-0.5"><span>Gider <b class="text-slate-900">${fmtMoney(f.cost, snap.cur, true)}</b></span>${f.costPct !== null ? `<span>Gelirin <b class="text-slate-900">${fmtPct(f.costPct)}</b>'i</span>` : ''}${f.prevCost !== null ? `<span>Önceki aya göre ${finDelta(f.cost, f.prevCost, { invert: true })}</span>` : ''}</div>`
+        : `<div class="flex flex-wrap gap-x-3 gap-y-0.5"><span>Gelir <b class="text-slate-900">${fmtMoney(f.rev, snap.cur, true)}</b></span><span>Marj <b class="text-slate-900">${fmtPct(f.margin)}</b> ${mDelta}</span></div>`;
+      return `<div class="p-2 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-0.5">
+        <div class="flex items-center justify-between gap-2"><span class="text-[10px] font-semibold text-slate-700">${esc(f.title)}</span><span class="text-[10px] text-slate-400 capitalize">${esc(snap.label)}</span></div>
+        ${body}${f.extra ? `<div class="text-[10px] text-slate-500">${esc(f.extra)}</div>` : ''}</div>`;
+    }
+    function renderDeptFinStrip(snap) {
+      const el = document.getElementById('dept-fin-strip');
+      if (!el) return;
+      if (!financeVisible()) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+      el.classList.remove('hidden');
+      if (!snap) {
+        el.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-dashed border-violet-300 bg-violet-50/40 text-xs text-violet-900">
+          <span>Son 3 ay için finans verisi yok. Girildiğinde departman kartlarında gelir, marj ve gider bilgisi görünür.</span>
+          <button onclick="switchMainTab('finance')" class="font-semibold text-violet-800 hover:underline no-print">Finans ekranına git →</button></div>`;
+        return;
+      }
+      const { k, kp, cur, score } = snap;
+      const item = (l, v, dlt) => `<div><div class="text-[10px] text-slate-500">${l}</div><div class="text-sm font-bold text-slate-900 tabular-nums">${v}</div>${dlt ? `<div class="text-[10px]">${dlt}</div>` : ''}</div>`;
+      el.innerHTML = `<div class="p-3 rounded-lg border border-violet-200 bg-violet-50/40">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2"><span class="text-[11px] font-semibold text-violet-900">Finans özeti · <span class="capitalize">${esc(snap.label)}</span> <span class="ml-1 px-1 py-0.5 rounded bg-violet-100 text-[9px] font-bold">BETA</span></span>
+          <button onclick="switchMainTab('finance')" class="text-[11px] font-semibold text-violet-800 hover:underline no-print">Ayrıntı →</button></div>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          ${item('HotelPulse Skoru', score.score === null ? '-' : score.score + ' / 100', '')}
+          ${item('Toplam gelir', fmtMoney(k.totalRev, cur, true), kp ? finDelta(k.totalRev, kp.totalRev) : '')}
+          ${item('GOP marjı', fmtPct(k.gopPct), kp ? finDelta(k.gopPct, kp.gopPct, { pct: true }) : '')}
+          ${item('RevPAR', fmtMoney(k.revpar, cur), kp ? finDelta(k.revpar, kp.revpar) : '')}
+          ${item('Personel / Gelir', fmtPct(k.payrollPct), kp ? finDelta(k.payrollPct, kp.payrollPct, { pct: true, invert: true }) : '')}
+        </div></div>`;
+    }
+
     function renderReportsSummary() {
+      if (financeVisible() && financeLoadedFor !== currentHotel.id) ensureFinanceLoaded().then(ok => { if (ok) renderReportsSummary(); });
+      const finSnap = financeSnapshot();
+      renderDeptFinStrip(finSnap);
       const simpleDepts = computeSimpleDepartmentSummary();
       const host = document.getElementById('dept-simple-tbody');
       const strip = document.getElementById('dept-summary-strip');
@@ -4602,6 +4748,7 @@
             ${stat('Birim kaydı', d.opsCount, d.opsCount ? `son 7 gün: ${d.ops7}` : '')}
           </div>
           ${d.revTixCount ? `<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] px-2 py-1.5 rounded bg-violet-50 border border-violet-100 text-violet-900"><span class="font-semibold">Yorumdan iş emri: ${d.revTixCount}</span>${d.revTixOpen ? `<span class="text-amber-700 font-semibold">• ${d.revTixOpen} açık</span>` : '<span class="text-emerald-700">• hepsi çözüldü</span>'}${d.revTixAvg !== null ? `<span>• ort. çözüm ${esc(fmtDuration(d.revTixAvg))}</span>` : ''}</div>` : ''}
+          ${deptFinanceHtml(d.dept, finSnap)}
           ${d.lastNegText ? `<div class="p-2 rounded bg-rose-50/60 border border-rose-100"><div class="text-[10px] font-semibold text-rose-700 mb-0.5">Son şikayet</div><p class="text-slate-700 line-clamp-2">${esc(d.lastNegText)}</p></div>` : ''}
           ${d.lastPosText ? `<div class="p-2 rounded bg-emerald-50/60 border border-emerald-100"><div class="text-[10px] font-semibold text-emerald-700 mb-0.5">Son olumlu yorum</div><p class="text-slate-700 line-clamp-2">${esc(d.lastPosText)}</p></div>` : ''}
           ${d.revCount && !activeStaffDept ? `<button onclick="openDeptReviews(${jsq(d.dept)})" class="text-[11px] font-semibold text-blue-700 hover:underline no-print">Bu birimin yorumlarını gör →</button>` : ''}
@@ -5322,6 +5469,56 @@
         }));
         y = doc.lastAutoTable.finalY + 9;
 
+        // ================= FİNANSAL ÖZET (özellik: finance) =================
+        await ensureFinanceLoaded();
+        const fs = financeSnapshot();
+        if (fs) {
+          const money = v => (v === null || !isFinite(v)) ? '-' : new Intl.NumberFormat('tr-TR', { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }).format(v) + ' ' + (fs.cur === 'TRY' ? 'TL' : fs.cur);
+          const pct = v => (v === null || !isFinite(v)) ? '-' : '%' + (v * 100).toFixed(1).replace('.', ',');
+          const chg = (a, b, isPct) => (a === null || b === null || b === undefined || !isFinite(a) || !isFinite(b)) ? '-' : (Math.abs(isPct ? a - b : (b ? (a - b) / b : 0)) < 0.0005 ? '±0' : null) || isPct ? ((a - b >= 0 ? '+' : '-') + Math.abs((a - b) * 100).toFixed(1).replace('.', ',') + ' puan') : (b ? ((a - b >= 0 ? '+' : '-') + '%' + Math.abs((a - b) / Math.abs(b) * 100).toFixed(1).replace('.', ',')) : '-');
+          const { k, kp } = fs;
+          ensure(60);
+          section('F', `Finansal Özet — ${fs.label}`, `USALI özeti${fs.prevKey ? ' • önceki ayla karşılaştırmalı' : ''}${fs.score.score !== null ? ` • HotelPulse Skoru ${fs.score.score}/100` : ''}`);
+          const rowsK = [
+            ['Doluluk', pct(k.occ), kp ? pct(kp.occ) : '-', kp ? chg(k.occ, kp.occ, true) : '-'],
+            ['ADR (ortalama oda fiyatı)', money(k.adr), kp ? money(kp.adr) : '-', kp ? chg(k.adr, kp.adr) : '-'],
+            ['RevPAR', money(k.revpar), kp ? money(kp.revpar) : '-', kp ? chg(k.revpar, kp.revpar) : '-'],
+            ['Toplam gelir', money(k.totalRev), kp ? money(kp.totalRev) : '-', kp ? chg(k.totalRev, kp.totalRev) : '-'],
+            ['GOP (brüt faaliyet kârı)', money(k.gop), kp ? money(kp.gop) : '-', kp ? chg(k.gop, kp.gop) : '-'],
+            ['GOP marjı', pct(k.gopPct), kp ? pct(kp.gopPct) : '-', kp ? chg(k.gopPct, kp.gopPct, true) : '-'],
+            ['Personel / gelir', pct(k.payrollPct), kp ? pct(kp.payrollPct) : '-', kp ? chg(k.payrollPct, kp.payrollPct, true) : '-'],
+            ['F&B malzeme maliyeti', pct(k.fnbCostPct), kp ? pct(kp.fnbCostPct) : '-', kp ? chg(k.fnbCostPct, kp.fnbCostPct, true) : '-']
+          ];
+          const badWhenUp = new Set([6, 7]);
+          doc.autoTable(tableOpts({
+            startY: y,
+            head: [['Gösterge', 'Bu ay', 'Önceki ay', 'Değişim']],
+            body: rowsK,
+            columnStyles: { 0: { fontStyle: 'bold', cellWidth: 62 }, 1: { halign: 'right', fontStyle: 'bold' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+            didParseCell: (d) => {
+              if (d.section !== 'body' || d.column.index !== 3) return;
+              const t = String(d.cell.raw || '');
+              if (t === '-' || t === '±0') return;
+              const up = t.startsWith('+');
+              d.cell.styles.textColor = (badWhenUp.has(d.row.index) ? !up : up) ? GOOD : BAD;
+            }
+          }));
+          y = doc.lastAutoTable.finalY + 5;
+          const dRows = [['Oda departmanı', 'Ön Büro'], ['Yiyecek & İçecek', 'F&B'], ['Diğer (Spa dahil)', 'Spa']]
+            .map(([l, key]) => [l, fs.depts[key]]).filter(x => x[1]);
+          if (dRows.length) {
+            ensure(30);
+            setF('bold', 9, NAVY); doc.text('Departman kârlılığı', M, y + 1); y += 3;
+            doc.autoTable(tableOpts({
+              startY: y,
+              head: [['Departman', 'Gelir', 'Gider', 'Marj', 'Önceki ay marj']],
+              body: dRows.map(([l, f]) => [l, money(f.rev), money(f.exp), pct(f.margin), pct(f.prevMargin)]),
+              columnStyles: { 0: { fontStyle: 'bold', cellWidth: 46 }, 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right', fontStyle: 'bold' }, 4: { halign: 'right' } }
+            }));
+            y = doc.lastAutoTable.finalY + 9;
+          } else { y += 4; }
+        }
+
         // ================= 5. KRİTİK GERİ BİLDİRİMLER =================
         const worst = negRevs.slice().sort((a, b) => rate(a) - rate(b)).slice(0, 8);
         if (worst.length) {
@@ -5455,6 +5652,10 @@
         if (openTix > 0) {
           findings.push({ t: "Açık işler", c: WARN, x: `${openTix} iş emri çözüm beklemektedir.` });
         }
+        if (fs && fs.k.gopPct !== null) {
+          const up = fs.kp && fs.kp.gopPct !== null ? fs.k.gopPct - fs.kp.gopPct : null;
+          findings.push({ t: "Kârlılık", c: up === null ? PET : (up >= 0 ? GOOD : BAD), x: `${fs.label} GOP marjı %${(fs.k.gopPct * 100).toFixed(1).replace('.', ',')}${up !== null ? `; önceki aya göre ${up >= 0 ? 'artış' : 'düşüş'} ${Math.abs(up * 100).toFixed(1).replace('.', ',')} puan` : ''}.` });
+        }
         const savedPlan = loadActionPlan();
         const planCards = savedPlan ? savedPlan.cards.map(c => ({ t: pdfClean(c.title, 60), c: PET, x: pdfClean(c.advice, 400) })) : [];
         const planDate = savedPlan && !isNaN(new Date(savedPlan.updatedAt)) ? new Date(savedPlan.updatedAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
@@ -5501,6 +5702,556 @@
         if (btn) { btn.disabled = false; btn.textContent = "PDF Raporu İndir"; }
       }
     }
+    // =========================================================
+    // FİNANS & PERFORMANS (USALI özet) — özellik anahtarı: finance
+    // =========================================================
+    let financeRows = [];          // [{month:'YYYY-MM-01', data:{...}, note}]
+    let financeLoadedFor = null;
+    const FIN_FIELDS = [
+      { group: 'Oda', items: [
+        ['rooms_available', 'Satılabilir oda-gece', 'Oda sayısı × gün; otomatik doldurulur', 'n'],
+        ['rooms_sold', 'Satılan oda-gece', 'Ay içinde dolu geçen oda-gece toplamı', 'n'],
+        ['rev_rooms', 'Oda geliri', 'KDV hariç net', 'm'],
+        ['exp_rooms', 'Oda departmanı gideri', 'Ön büro + kat hizmetleri (personel dahil)', 'm'] ] },
+      { group: 'Yiyecek & İçecek', items: [
+        ['rev_fnb', 'F&B geliri', '', 'm'],
+        ['exp_fnb', 'F&B departmanı gideri', 'Personel + malzeme dahil toplam', 'm'],
+        ['fnb_cos', 'F&B satılan malın maliyeti', 'Yukarıdaki giderin içindeki gıda/içecek maliyeti', 'm'] ] },
+      { group: 'Diğer departmanlar (Spa, çamaşır, transfer…)', items: [
+        ['rev_other', 'Diğer gelirler', '', 'm'],
+        ['exp_other', 'Diğer departman giderleri', '', 'm'] ] },
+      { group: 'Dağıtılmamış giderler', items: [
+        ['und_ag', 'Genel yönetim (A&G)', 'Muhasebe, İK, güvenlik, yönetim', 'm'],
+        ['und_sm', 'Satış & pazarlama', 'Komisyonlar, reklam, acente', 'm'],
+        ['und_pom', 'Bakım-onarım', 'Teknik servis ve malzeme', 'm'],
+        ['und_util', 'Enerji', 'Elektrik, su, doğalgaz, yakıt', 'm'],
+        ['und_it', 'Bilgi teknolojileri', 'Yazılım, internet (yoksa boş bırakın)', 'm'] ] },
+      { group: 'Bilgi', items: [
+        ['payroll', 'Toplam personel gideri', 'Tüm departmanlar; yukarıdakilerin içinde, ayrıca toplanmaz', 'm'] ] }
+    ];
+    const finMonthKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const finShift = (key, months) => { const [y, m] = key.split('-').map(Number); return finMonthKey(new Date(y, m - 1 + months, 1)); };
+    const finDays = key => { const [y, m] = key.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+    const finMonthLabel = key => { const [y, m] = key.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' }); };
+    const finRow = key => financeRows.find(r => String(r.month).slice(0, 7) === key);
+    function finCur(data) { return (data && data.currency) || 'TRY'; }
+    function fmtMoney(v, cur = 'TRY', compact = false) {
+      if (v === null || v === undefined || !isFinite(v)) return '-';
+      return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: cur, maximumFractionDigits: compact && Math.abs(v) >= 1e6 ? 1 : (compact || Math.abs(v) >= 1000 ? 0 : 2), notation: compact && Math.abs(v) >= 1e6 ? 'compact' : 'standard' }).format(v);
+    }
+    const fmtPct = (v, d = 1) => (v === null || !isFinite(v)) ? '-' : '%' + (v * 100).toFixed(d).replace('.', ',');
+
+    function computeFinance(data) {
+      if (!data) return null;
+      const n = k => { const v = Number(data[k]); return isFinite(v) ? v : 0; };
+      const has = k => data[k] !== undefined && data[k] !== null && data[k] !== '';
+      const avail = n('rooms_available'), sold = n('rooms_sold');
+      const totalRev = n('rev_rooms') + n('rev_fnb') + n('rev_other');
+      const deptExp = n('exp_rooms') + n('exp_fnb') + n('exp_other');
+      const deptProfit = totalRev - deptExp;
+      const undist = n('und_ag') + n('und_sm') + n('und_pom') + n('und_util') + n('und_it');
+      const gop = deptProfit - undist;
+      const div = (a, b) => b > 0 ? a / b : null;
+      return {
+        avail, sold, totalRev, deptExp, deptProfit, undist, gop,
+        occ: div(sold, avail), adr: div(n('rev_rooms'), sold), revpar: div(n('rev_rooms'), avail),
+        trevpar: div(totalRev, avail), goppar: div(gop, avail), gopPct: div(gop, totalRev),
+        payrollPct: has('payroll') ? div(n('payroll'), totalRev) : null,
+        fnbCostPct: has('fnb_cos') ? div(n('fnb_cos'), n('rev_fnb')) : null,
+        roomsMargin: div(n('rev_rooms') - n('exp_rooms'), n('rev_rooms')),
+        fnbMargin: div(n('rev_fnb') - n('exp_fnb'), n('rev_fnb'))
+      };
+    }
+
+    // Misafir ve operasyon verilerini aynı aya göre özetle (skor ve yapay zekâ yorumu için)
+    function finGuestOps(key) {
+      const inMonth = d => { const t = new Date(d); return !isNaN(t) && finMonthKey(t) === key; };
+      const revs = (cachedReviews || []).filter(r => inMonth(String(r.review_date || r.created_at || '').slice(0, 10) || r.created_at) && isFinite(Number(r.rating)) && Number(r.rating) > 0);
+      const avgRating = revs.length ? revs.reduce((a, r) => a + Number(r.rating), 0) / revs.length : null;
+      const negative = revs.filter(r => isCriticalReview(r)).length;
+      const tix = (inHouseTickets || []).filter(t => inMonth(t.createdAt));
+      const resolved = tix.filter(t => t.status === 'RESOLVED');
+      const timed = resolved.filter(t => t.resolvedMinutes);
+      const avgMin = timed.length ? timed.reduce((a, t) => a + t.resolvedMinutes, 0) / timed.length : null;
+      return { reviewCount: revs.length, avgRating, negative, ticketCount: tix.length, resolvedCount: resolved.length, avgMin };
+    }
+
+    // HotelPulse Skoru: finans (40) + misafir (35) + operasyon (25). Verisi olmayan bölüm hesaba katılmaz.
+    function computeHotelScore(k, g) {
+      const clamp = v => Math.max(0, Math.min(1, v));
+      const parts = [];
+      if (k && k.gopPct !== null) parts.push({ label: 'Finans', w: 40, v: clamp(k.gopPct / 0.40), info: `GOP ${fmtPct(k.gopPct)}` });
+      if (g.avgRating !== null) parts.push({ label: 'Misafir', w: 35, v: clamp((g.avgRating - 6) / 3.5), info: `Ort. puan ${g.avgRating.toFixed(1).replace('.', ',')} · ${g.reviewCount} yorum` });
+      if (g.ticketCount) {
+        const speed = g.avgMin === null ? 0.5 : clamp(1 - (g.avgMin - 60) / 420);
+        parts.push({ label: 'Operasyon', w: 25, v: clamp(0.6 * (g.resolvedCount / g.ticketCount) + 0.4 * speed), info: `${g.resolvedCount}/${g.ticketCount} iş emri çözüldü · ort. ${fmtDuration(g.avgMin)}` });
+      }
+      const wSum = parts.reduce((a, p) => a + p.w, 0);
+      const score = wSum ? Math.round(parts.reduce((a, p) => a + p.w * p.v, 0) / wSum * 100) : null;
+      return { score, parts };
+    }
+
+    async function loadFinance(force = false) {
+      if (!currentHotel || !hasFeature('finance')) return;
+      const mEl = document.getElementById('fin-month');
+      if (mEl && !mEl.value) {
+        const now = new Date();
+        mEl.value = finMonthKey(now.getDate() < 10 ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now);
+        mEl.max = finMonthKey(now);
+      }
+      if (force || financeLoadedFor !== currentHotel.id) {
+        const since = finShift(finMonthKey(new Date()), -25) + '-01';
+        const { data, error } = await sb.from('monthly_financials').select('month,data,note,updated_at').eq('hotel_id', currentHotel.id).gte('month', since).order('month', { ascending: true });
+        if (error) { showToast('Finans verisi alınamadı: ' + error.message); return; }
+        financeRows = data || [];
+        financeLoadedFor = currentHotel.id;
+      }
+      renderFinance();
+    }
+
+    function finDelta(cur, prev, { pct = false, invert = false } = {}) {
+      if (cur === null || prev === null || prev === undefined || !isFinite(cur) || !isFinite(prev)) return '';
+      let diff, txt;
+      if (pct) { diff = cur - prev; txt = (diff >= 0 ? '+' : '−') + Math.abs(diff * 100).toFixed(1).replace('.', ',') + ' puan'; }
+      else { if (!prev) return ''; diff = (cur - prev) / Math.abs(prev); txt = (diff >= 0 ? '+' : '−') + '%' + Math.abs(diff * 100).toFixed(1).replace('.', ','); }
+      if (Math.abs(diff) < 0.0005) return `<span class="text-slate-400">±0</span>`;
+      const good = invert ? diff < 0 : diff > 0;
+      return `<span class="${good ? 'text-emerald-700' : 'text-rose-700'} font-semibold">${txt}</span>`;
+    }
+
+    function renderFinance() {
+      const key = (document.getElementById('fin-month') || {}).value;
+      if (!key) return;
+      const row = finRow(key), prevRow = finRow(finShift(key, -1)), lyRow = finRow(finShift(key, -12));
+      const cur = finCur(row && row.data);
+      const k = computeFinance(row && row.data), kp = computeFinance(prevRow && prevRow.data), ky = computeFinance(lyRow && lyRow.data);
+      const formBtn = document.getElementById('fin-form-btn');
+      if (formBtn) formBtn.textContent = row ? 'Elle düzenle' : 'Elle gir';
+      const body = document.getElementById('fin-body'), empty = document.getElementById('fin-empty');
+      if (!row) {
+        body.classList.add('hidden'); empty.classList.remove('hidden');
+        empty.innerHTML = `<div class="bg-white rounded-md border border-dashed border-slate-300 p-8 text-center space-y-2">
+          <p class="text-sm font-semibold text-slate-800">${esc(finMonthLabel(key))} için veri yok</p>
+          <p class="text-xs text-slate-500">Muhasebenin aylık raporunu yükleyin; göstergeler, skor ve kıyaslamalar otomatik hesaplanır.</p>
+          <div class="flex flex-wrap justify-center gap-2 pt-2">
+            <button onclick="pickFinFile()" class="px-4 py-2 rounded bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold">Rapor yükle (Excel / PDF)</button>
+            <button onclick="toggleFinForm(true)" class="px-4 py-2 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">Elle gir</button></div></div>`;
+        renderFinanceTrend(key);
+        if (!document.getElementById('fin-form').classList.contains('hidden')) { empty.classList.add('hidden'); renderFinForm(key); }
+        return;
+      }
+      body.classList.remove('hidden'); empty.classList.add('hidden');
+
+      // KPI kartları
+      const card = (label, val, d1, d2, hint) => `<div class="bg-white rounded-md border border-slate-200 p-3" ${hint ? `title="${esc(hint)}"` : ''}>
+          <div class="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">${label}</div>
+          <div class="text-base font-bold text-slate-900 tabular-nums mt-0.5">${val}</div>
+          <div class="text-[10px] text-slate-500 mt-1 space-x-1.5 tabular-nums">${d1 ? `<span>Önceki ay ${d1}</span>` : ''}${d2 ? `<span>· Geçen yıl ${d2}</span>` : ''}${!d1 && !d2 ? '<span class="text-slate-300">Kıyas yok</span>' : ''}</div></div>`;
+      const g = (o, f) => o ? o[f] : null;
+      document.getElementById('fin-kpis').innerHTML = [
+        card('Doluluk', fmtPct(k.occ), finDelta(k.occ, g(kp, 'occ'), { pct: true }), finDelta(k.occ, g(ky, 'occ'), { pct: true }), 'Satılan oda-gece ÷ satılabilir oda-gece'),
+        card('ADR', fmtMoney(k.adr, cur), finDelta(k.adr, g(kp, 'adr')), finDelta(k.adr, g(ky, 'adr')), 'Ortalama oda fiyatı = oda geliri ÷ satılan oda'),
+        card('RevPAR', fmtMoney(k.revpar, cur), finDelta(k.revpar, g(kp, 'revpar')), finDelta(k.revpar, g(ky, 'revpar')), 'Oda geliri ÷ satılabilir oda'),
+        card('Toplam Gelir', fmtMoney(k.totalRev, cur, true), finDelta(k.totalRev, g(kp, 'totalRev')), finDelta(k.totalRev, g(ky, 'totalRev'))),
+        card('GOP', fmtMoney(k.gop, cur, true), finDelta(k.gop, g(kp, 'gop')), finDelta(k.gop, g(ky, 'gop')), 'Brüt faaliyet kârı'),
+        card('GOP Marjı', fmtPct(k.gopPct), finDelta(k.gopPct, g(kp, 'gopPct'), { pct: true }), finDelta(k.gopPct, g(ky, 'gopPct'), { pct: true })),
+        card('Personel / Gelir', fmtPct(k.payrollPct), finDelta(k.payrollPct, g(kp, 'payrollPct'), { pct: true, invert: true }), finDelta(k.payrollPct, g(ky, 'payrollPct'), { pct: true, invert: true })),
+        card('F&B Maliyet', fmtPct(k.fnbCostPct), finDelta(k.fnbCostPct, g(kp, 'fnbCostPct'), { pct: true, invert: true }), finDelta(k.fnbCostPct, g(ky, 'fnbCostPct'), { pct: true, invert: true }), 'Satılan malın maliyeti ÷ F&B geliri')
+      ].join('');
+
+      // Skor
+      const go = finGuestOps(key);
+      const sc = computeHotelScore(k, go);
+      const scoreColor = sc.score === null ? 'text-slate-400' : sc.score >= 75 ? 'text-emerald-700' : sc.score >= 55 ? 'text-amber-600' : 'text-rose-700';
+      document.getElementById('fin-score').innerHTML = `
+        <div class="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">HotelPulse Skoru</div>
+        <div class="flex items-end gap-2 mt-1"><span class="text-4xl font-bold tabular-nums ${scoreColor}">${sc.score === null ? '-' : sc.score}</span><span class="text-xs text-slate-400 mb-1.5">/ 100</span></div>
+        <p class="text-[10px] text-slate-500 mt-1">Finans, misafir yorumları ve iş emirlerini tek puanda birleştirir.</p>
+        <div class="mt-3 space-y-2">${sc.parts.map(p => `
+          <div><div class="flex justify-between text-[11px]"><span class="font-semibold text-slate-700">${p.label} <span class="text-slate-400 font-normal">(${p.w})</span></span><span class="tabular-nums text-slate-600">${Math.round(p.v * 100)}</span></div>
+          <div class="h-1.5 rounded bg-slate-100 mt-1"><div class="h-1.5 rounded ${p.v >= .75 ? 'bg-emerald-500' : p.v >= .55 ? 'bg-amber-400' : 'bg-rose-500'}" style="width:${Math.round(p.v * 100)}%"></div></div>
+          <div class="text-[10px] text-slate-400 mt-0.5">${esc(p.info)}</div></div>`).join('')}
+          ${sc.parts.length < 3 ? `<p class="text-[10px] text-slate-400">Bu ay ${['Misafir', 'Operasyon'].filter(l => !sc.parts.some(p => p.label === l)).join(' ve ')} verisi yok; skor eldeki verilerle hesaplandı.</p>` : ''}
+        </div>`;
+
+      // Gelir tablosu
+      const d = row.data, pd = prevRow ? prevRow.data : null;
+      const num = (o, f) => o ? Number(o[f]) || 0 : null;
+      const line = (label, v, pv, { bold = false, indent = false, invert = false, sep = false } = {}) => `
+        <tr class="${sep ? 'border-t border-slate-200' : ''} ${bold ? 'font-semibold text-slate-900' : 'text-slate-700'}">
+          <td class="py-1.5 pr-3 ${indent ? 'pl-4' : ''}">${label}</td>
+          <td class="py-1.5 px-2 text-right tabular-nums">${fmtMoney(v, cur)}</td>
+          <td class="py-1.5 px-2 text-right tabular-nums text-slate-400">${k.totalRev ? fmtPct(v / k.totalRev) : '-'}</td>
+          <td class="py-1.5 pl-2 text-right tabular-nums">${pv === null ? '' : finDelta(v, pv, { invert })}</td></tr>`;
+      const kpd = kp || {};
+      document.getElementById('fin-pl').innerHTML = `<table class="w-full text-xs">
+        <thead><tr class="text-[10px] uppercase tracking-wider text-slate-400"><th class="text-left font-semibold pb-1.5">Kalem</th><th class="text-right font-semibold pb-1.5 px-2">Tutar</th><th class="text-right font-semibold pb-1.5 px-2">Gelire oranı</th><th class="text-right font-semibold pb-1.5 pl-2">Önceki aya göre</th></tr></thead><tbody>
+        ${line('Oda geliri', num(d, 'rev_rooms'), num(pd, 'rev_rooms'), { indent: true })}
+        ${line('F&B geliri', num(d, 'rev_fnb'), num(pd, 'rev_fnb'), { indent: true })}
+        ${line('Diğer gelirler', num(d, 'rev_other'), num(pd, 'rev_other'), { indent: true })}
+        ${line('Toplam gelir', k.totalRev, pd ? kpd.totalRev : null, { bold: true, sep: true })}
+        ${line('Oda departmanı gideri', num(d, 'exp_rooms'), num(pd, 'exp_rooms'), { indent: true, invert: true })}
+        ${line('F&B departmanı gideri', num(d, 'exp_fnb'), num(pd, 'exp_fnb'), { indent: true, invert: true })}
+        ${line('Diğer departman giderleri', num(d, 'exp_other'), num(pd, 'exp_other'), { indent: true, invert: true })}
+        ${line('Departman kârı', k.deptProfit, pd ? kpd.deptProfit : null, { bold: true, sep: true })}
+        ${line('Genel yönetim', num(d, 'und_ag'), num(pd, 'und_ag'), { indent: true, invert: true })}
+        ${line('Satış & pazarlama', num(d, 'und_sm'), num(pd, 'und_sm'), { indent: true, invert: true })}
+        ${line('Bakım-onarım', num(d, 'und_pom'), num(pd, 'und_pom'), { indent: true, invert: true })}
+        ${line('Enerji', num(d, 'und_util'), num(pd, 'und_util'), { indent: true, invert: true })}
+        ${Number(d.und_it) ? line('Bilgi teknolojileri', num(d, 'und_it'), num(pd, 'und_it'), { indent: true, invert: true }) : ''}
+        ${line('GOP (brüt faaliyet kârı)', k.gop, pd ? kpd.gop : null, { bold: true, sep: true })}
+        </tbody></table>
+        <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500">
+          <span>Oda departmanı marjı: <b class="text-slate-800">${fmtPct(k.roomsMargin)}</b></span>
+          <span>F&B departmanı marjı: <b class="text-slate-800">${fmtPct(k.fnbMargin)}</b></span>
+          <span>TRevPAR: <b class="text-slate-800">${fmtMoney(k.trevpar, cur)}</b></span>
+          <span>GOPPAR: <b class="text-slate-800">${fmtMoney(k.goppar, cur)}</b></span>
+        </div>
+        ${row.note ? `<p class="mt-3 text-[11px] text-slate-600 p-2 rounded bg-slate-50 border border-slate-200"><b>Not:</b> ${esc(row.note)}</p>` : ''}`;
+      renderFinanceTrend(key);
+      if (!document.getElementById('fin-form').classList.contains('hidden')) renderFinForm(key);
+    }
+
+    function renderFinanceTrend(key) {
+      const el = document.getElementById('fin-trend');
+      const months = Array.from({ length: 12 }, (_, i) => finShift(key, i - 11));
+      const rows = months.map(m => ({ m, row: finRow(m) })).filter(x => x.row);
+      if (!rows.length) { el.innerHTML = '<p class="text-xs text-slate-400">Henüz veri girilmiş ay yok.</p>'; return; }
+      const cur = finCur(rows[rows.length - 1].row.data);
+      const ks = rows.map(x => ({ m: x.m, k: computeFinance(x.row.data) }));
+      const maxRevpar = Math.max(...ks.map(x => x.k.revpar || 0), 1);
+      el.innerHTML = `<table class="w-full text-xs min-w-[560px]"><thead><tr class="text-[10px] uppercase tracking-wider text-slate-400">
+        <th class="text-left font-semibold pb-1.5">Ay</th><th class="text-right font-semibold pb-1.5 px-2">Doluluk</th><th class="text-right font-semibold pb-1.5 px-2">ADR</th>
+        <th class="text-left font-semibold pb-1.5 px-2">RevPAR</th><th class="text-right font-semibold pb-1.5 px-2">Toplam gelir</th><th class="text-right font-semibold pb-1.5 pl-2">GOP %</th></tr></thead><tbody>
+        ${ks.map(x => `<tr class="border-t border-slate-100 ${x.m === key ? 'bg-violet-50/60' : 'hover:bg-slate-50 cursor-pointer'}" onclick="document.getElementById('fin-month').value='${x.m}';renderFinance()">
+          <td class="py-1.5 pr-2 font-medium text-slate-800 capitalize">${esc(finMonthLabel(x.m))}</td>
+          <td class="py-1.5 px-2 text-right tabular-nums">${fmtPct(x.k.occ)}</td>
+          <td class="py-1.5 px-2 text-right tabular-nums">${fmtMoney(x.k.adr, cur)}</td>
+          <td class="py-1.5 px-2"><div class="flex items-center gap-2"><div class="h-2 rounded bg-blue-500/80" style="width:${Math.max(2, Math.round((x.k.revpar || 0) / maxRevpar * 90))}px"></div><span class="tabular-nums">${fmtMoney(x.k.revpar, cur)}</span></div></td>
+          <td class="py-1.5 px-2 text-right tabular-nums">${fmtMoney(x.k.totalRev, cur, true)}</td>
+          <td class="py-1.5 pl-2 text-right tabular-nums font-semibold ${x.k.gopPct === null ? '' : x.k.gopPct >= .3 ? 'text-emerald-700' : x.k.gopPct >= .15 ? 'text-amber-600' : 'text-rose-700'}">${fmtPct(x.k.gopPct)}</td></tr>`).join('')}
+        </tbody></table>`;
+    }
+
+    function toggleFinForm(force) {
+      const f = document.getElementById('fin-form');
+      const open = force === undefined ? f.classList.contains('hidden') : force;
+      f.classList.toggle('hidden', !open);
+      if (!open) { finPrefill = null; const st = document.getElementById('fin-import-status'); if (st) st.classList.add('hidden'); return renderFinance(); }
+      document.getElementById('fin-empty').classList.add('hidden');
+      if (open) { renderFinForm(document.getElementById('fin-month').value); f.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }
+
+    function renderFinForm(key) {
+      const row = finRow(key);
+      const pf = finPrefill && finPrefill.key === key ? finPrefill : null;
+      const d = pf ? { ...((row && row.data) || {}), ...pf.data } : ((row && row.data) || {});
+      const prev = finRow(finShift(key, -1));
+      const cur = d.currency || (prev && prev.data.currency) || 'TRY';
+      const val = (f, type) => {
+        if (d[f] !== undefined && d[f] !== null && d[f] !== '') return d[f];
+        if (f === 'rooms_available' && currentHotel) return (Number(currentHotel.total_rooms) || 0) * finDays(key);
+        return '';
+      };
+      document.getElementById('fin-form').innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div><h3 class="font-semibold text-slate-900 text-sm capitalize">${esc(finMonthLabel(key))} verisi</h3>
+          <p class="text-[11px] text-slate-500">Tutarları muhasebenin aylık özetinden KDV hariç girin. Bilmediğiniz alanları boş bırakabilirsiniz.</p></div>
+          ${pf ? `<div class="w-full p-2.5 rounded bg-violet-50 border border-violet-200 text-[11px] text-violet-900 space-y-1">
+            <div><b>${esc(pf.file)}</b> dosyasından ${Object.keys(pf.data).filter(k => k !== 'currency').length} kalem dolduruldu (${esc(pf.source)}). Mor çerçeveli alanları kontrol edip <b>Kaydet</b>'e basın.${row ? ' Bu ayın eski verisinin üzerine yazılacak.' : ''}</div>
+            ${pf.monthChanged ? `<div class="font-semibold">Dosyadaki ay ${esc(finMonthLabel(key))} olarak algılandı; o aya geçildi.</div>` : ''}
+            ${(pf.notes || []).map(n => `<div>• ${esc(n)}</div>`).join('')}</div>` : ''}
+          <label class="text-[11px] text-slate-600 flex items-center gap-1.5">Para birimi
+            <select id="fin-currency" class="px-2 py-1 rounded border border-slate-300 text-xs font-semibold">${['TRY', 'EUR', 'USD'].map(c => `<option ${c === cur ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        </div>
+        ${FIN_FIELDS.map(gr => `<div><div class="text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-2">${esc(gr.group)}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">${gr.items.map(([f, label, hint, type]) => `
+            <label class="block"><span class="block text-[11px] font-medium text-slate-700 mb-1">${esc(label)}</span>
+              <input type="number" step="any" min="0" inputmode="decimal" data-fin="${f}" value="${esc(val(f, type))}" class="w-full px-3 py-2 rounded border ${pf && pf.data[f] !== undefined ? 'border-violet-400 ring-1 ring-violet-300 bg-violet-50/40' : 'border-slate-300'} text-xs tabular-nums">
+              ${hint ? `<span class="block text-[10px] text-slate-400 mt-0.5">${esc(hint)}</span>` : ''}</label>`).join('')}</div></div>`).join('')}
+        <label class="block"><span class="block text-[11px] font-medium text-slate-700 mb-1">Not (isteğe bağlı)</span>
+          <textarea id="fin-note" rows="2" placeholder="Örn: Kongre grubu nedeniyle F&B geliri yüksek; havuz bakımı bu aya yazıldı." class="w-full px-3 py-2 rounded border border-slate-300 text-xs">${esc((pf && pf.note) || (row && row.note) || '')}</textarea></label>
+        <div id="fin-form-check" class="text-[11px]"></div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="toggleFinForm(false)" class="px-4 py-2 border border-slate-300 rounded text-xs text-slate-700">İptal</button>
+          <button type="submit" id="fin-save-btn" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded text-xs">Kaydet</button>
+        </div>`;
+      document.querySelectorAll('#fin-form input[data-fin]').forEach(i => i.addEventListener('input', finFormCheck));
+      finFormCheck();
+    }
+
+    function readFinForm() {
+      const data = { currency: document.getElementById('fin-currency').value };
+      document.querySelectorAll('#fin-form input[data-fin]').forEach(i => { if (i.value !== '') data[i.dataset.fin] = Number(i.value); });
+      return data;
+    }
+    function finFormCheck() {
+      const data = readFinForm(), k = computeFinance(data), warn = [];
+      if (data.rooms_sold > data.rooms_available) warn.push('Satılan oda, satılabilir odadan fazla.');
+      if (data.fnb_cos > data.exp_fnb) warn.push('F&B malzeme maliyeti, F&B departman giderinden büyük olamaz.');
+      if (k.gopPct !== null && (k.gopPct > 0.7 || k.gopPct < -0.5)) warn.push('GOP marjı olağan dışı görünüyor; tutarları kontrol edin.');
+      document.getElementById('fin-form-check').innerHTML = (k.totalRev ? `<span class="text-slate-600">Ön izleme: Toplam gelir <b>${fmtMoney(k.totalRev, data.currency)}</b> · GOP <b>${fmtMoney(k.gop, data.currency)}</b> (${fmtPct(k.gopPct)}) · Doluluk <b>${fmtPct(k.occ)}</b></span>` : '')
+        + warn.map(w => `<div class="text-amber-700 font-semibold mt-1">⚠ ${esc(w)}</div>`).join('');
+    }
+
+    async function saveFinanceMonth(e) {
+      e.preventDefault();
+      const key = document.getElementById('fin-month').value;
+      const data = readFinForm();
+      if (!data.rooms_sold && !data.rev_rooms) return showToast('En azından satılan oda ve oda gelirini girin.');
+      if (data.rooms_sold > data.rooms_available) return showToast('Satılan oda, satılabilir odadan fazla olamaz.');
+      const btn = document.getElementById('fin-save-btn'); btn.disabled = true; btn.textContent = 'Kaydediliyor…';
+      const note = document.getElementById('fin-note').value.trim() || null;
+      const { error } = await sb.from('monthly_financials').upsert([{ hotel_id: currentHotel.id, month: key + '-01', data, note, updated_at: new Date().toISOString() }], { onConflict: 'hotel_id,month' });
+      btn.disabled = false; btn.textContent = 'Kaydet';
+      if (error) return showToast('Kaydedilemedi: ' + error.message);
+      showToast(`${finMonthLabel(key)} finans verisi kaydedildi.`);
+      finPrefill = null;
+      const st = document.getElementById('fin-import-status'); if (st) st.classList.add('hidden');
+      document.getElementById('fin-form').classList.add('hidden');
+      document.getElementById('fin-ai').innerHTML = '<p class="text-slate-400">Rakamlar güncellendi. Yeni yorum için “Yorumla”ya basın.</p>';
+      await loadFinance(true);
+      try { renderReportsSummary(); } catch (_) {}
+    }
+
+    // ---------- Dosyadan yükleme (Excel / CSV / PDF) ----------
+    const FIN_XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    const FIN_PDF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    const FIN_PDF_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const FIN_TEMPLATE_TITLE = 'HotelPulse Aylık Finans Şablonu';
+    let finPrefill = null; // { key, data, note, source, notes:[] }
+    const _scriptCache = {};
+    function loadScriptOnce(url) {
+      if (!_scriptCache[url]) _scriptCache[url] = new Promise((res, rej) => {
+        const s = document.createElement('script'); s.src = url; s.onload = res;
+        s.onerror = () => { delete _scriptCache[url]; rej(new Error('Dosya okuyucu yüklenemedi. İnternet bağlantınızı kontrol edin.')); };
+        document.head.appendChild(s);
+      });
+      return _scriptCache[url];
+    }
+    const finAllFields = () => FIN_FIELDS.flatMap(g => g.items.map(([f, label, hint]) => ({ f, label, hint })));
+
+    const FIN_EXCELJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+    async function downloadFinTemplate() {
+      try { await loadScriptOnce(FIN_EXCELJS_URL); } catch (e) { return showToast(e.message); }
+      const key = document.getElementById('fin-month').value || finMonthKey(new Date());
+      const wb = new ExcelJS.Workbook(); wb.creator = 'HotelPulse';
+      wb.calcProperties.fullCalcOnLoad = true;
+      const ws = wb.addWorksheet('Finans', { views: [{ state: 'frozen', ySplit: 7, showGridLines: false }] });
+      ws.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } };
+      ws.columns = [{ width: 40 }, { width: 20 }, { width: 58 }, { width: 16, hidden: true }];
+      const C = { dark: 'FF13222F', teal: 'FF1F7A85', tealLight: 'FFE6F4F4', input: 'FFFFF7D6', calc: 'FFF1F5F9', line: 'FFD7DEE5', muted: 'FF64748B' };
+      const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+      const border = { top: { style: 'thin', color: { argb: C.line } }, bottom: { style: 'thin', color: { argb: C.line } }, left: { style: 'thin', color: { argb: C.line } }, right: { style: 'thin', color: { argb: C.line } } };
+
+      ws.mergeCells('A1:C1');
+      Object.assign(ws.getCell('A1'), { value: FIN_TEMPLATE_TITLE, font: { bold: true, size: 14, color: { argb: 'FFFFFFFF' } }, fill: fill(C.dark), alignment: { vertical: 'middle', indent: 1 } });
+      ws.getRow(1).height = 28;
+      const meta = (r, label, value, editable, hint) => {
+        ws.getCell(`A${r}`).value = label; ws.getCell(`A${r}`).font = { bold: true };
+        const c = ws.getCell(`B${r}`); c.value = value; c.border = border; c.alignment = { horizontal: 'center' };
+        if (editable) c.fill = fill(C.input);
+        if (hint) { ws.getCell(`C${r}`).value = hint; ws.getCell(`C${r}`).font = { italic: true, size: 9, color: { argb: C.muted } }; }
+      };
+      meta(2, 'Otel', currentHotel ? currentHotel.name : '', false);
+      ws.mergeCells('B2:C2'); ws.getCell('B2').alignment = { horizontal: 'left' }; ws.getCell('B2').font = { bold: true };
+      meta(3, 'Ay (YYYY-AA)', key, true, 'Örn: 2026-11');
+      ws.getCell('B3').numFmt = '@';
+      meta(4, 'Para birimi', 'TRY', true, 'TRY, EUR veya USD');
+      ws.getCell('B4').dataValidation = { type: 'list', allowBlank: false, formulae: ['"TRY,EUR,USD"'] };
+      ws.mergeCells('A5:C5');
+      Object.assign(ws.getCell('A5'), { value: 'Sadece SARI hücrelere rakam yazın (KDV hariç). Bilmediğiniz satırı boş bırakın. Gri satırlar kendiliğinden hesaplanır.', font: { italic: true, size: 10, color: { argb: C.muted } } });
+
+      const head = ws.getRow(7); head.values = ['Kalem', 'Tutar', 'Açıklama'];
+      head.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = fill(C.teal); c.border = border; });
+      head.height = 20;
+
+      let r = 7; const addr = {};
+      const section = title => { r++; ws.mergeCells(`A${r}:C${r}`); Object.assign(ws.getCell(`A${r}`), { value: title, font: { bold: true, color: { argb: C.dark } }, fill: fill(C.tealLight) }); r++; };
+      const item = (f, label, hint, value) => {
+        ws.getCell(`A${r}`).value = label; ws.getCell(`A${r}`).border = border;
+        Object.assign(ws.getCell(`B${r}`), { value: value === undefined ? null : value, fill: fill(C.input), border, numFmt: '#,##0' });
+        Object.assign(ws.getCell(`C${r}`), { value: hint || '', font: { size: 9, color: { argb: C.muted } }, border });
+        ws.getCell(`D${r}`).value = f; addr[f] = `B${r}`; r++;
+      };
+      const calc = (label, formula, fmt, strong) => {
+        ws.getCell(`A${r}`).value = label;
+        ws.getCell(`B${r}`).value = { formula };
+        ws.getCell(`B${r}`).numFmt = fmt || '#,##0';
+        ['A', 'B', 'C'].forEach(col => Object.assign(ws.getCell(`${col}${r}`), { fill: fill(C.calc), border, font: { bold: !!strong, italic: !strong } }));
+        r++;
+      };
+      const S = (...fs) => fs.map(f => `N(${addr[f]})`).join('+');
+      const items = g => FIN_FIELDS.find(x => x.group === g).items;
+      const groupItems = (g, title) => { section(title || g); items(g).forEach(([f, label, hint]) => item(f, label, hint, f === 'rooms_available' && currentHotel ? (Number(currentHotel.total_rooms) || 0) * finDays(key) : undefined)); };
+
+      groupItems('Oda', 'ODA');
+      calc('Doluluk', `IF(N(${addr.rooms_available})>0,N(${addr.rooms_sold})/N(${addr.rooms_available}),"")`, '0.0%');
+      groupItems('Yiyecek & İçecek', 'YİYECEK & İÇECEK');
+      groupItems('Diğer departmanlar (Spa, çamaşır, transfer…)', 'DİĞER DEPARTMANLAR (Spa, çamaşır, transfer…)');
+      r++;
+      calc('TOPLAM GELİR', S('rev_rooms', 'rev_fnb', 'rev_other'), '#,##0', true);
+      const revRow = r - 1;
+      calc('DEPARTMAN KÂRI', `B${revRow}-(${S('exp_rooms', 'exp_fnb', 'exp_other')})`, '#,##0', true);
+      const dpRow = r - 1;
+      groupItems('Dağıtılmamış giderler', 'DAĞITILMAMIŞ GİDERLER');
+      r++;
+      calc('GOP (BRÜT FAALİYET KÂRI)', `B${dpRow}-(${S('und_ag', 'und_sm', 'und_pom', 'und_util', 'und_it')})`, '#,##0', true);
+      calc('GOP marjı', `IF(B${revRow}>0,B${r - 1}/B${revRow},"")`, '0.0%');
+      groupItems('Bilgi', 'BİLGİ');
+      r++;
+      ws.getCell(`A${r}`).value = 'Not'; ws.getCell(`A${r}`).font = { bold: true }; ws.getCell(`A${r}`).alignment = { vertical: 'top' };
+      ws.mergeCells(`B${r}:C${r}`);
+      Object.assign(ws.getCell(`B${r}`), { fill: fill(C.input), border, alignment: { wrapText: true, vertical: 'top' } });
+      ws.getRow(r).height = 36;
+
+      const buf = await wb.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = document.createElement('a'); a.href = url; a.download = `HotelPulse_Finans_${key}.xlsx`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+
+    function pickFinFile() { document.getElementById('fin-file').click(); }
+
+    // Şablon: D sütunundaki kodlarla birebir okunur
+    function parseFinTemplate(aoa) {
+      if (!aoa.length || String(aoa[0][0] || '').trim() !== FIN_TEMPLATE_TITLE) return null;
+      const keys = new Set(finAllFields().map(x => x.f));
+      const data = {}; let month = null, note = null;
+      aoa.forEach(r => {
+        const a = String(r[0] || '').trim(), code = String(r[3] || '').trim();
+        if (a.startsWith('Ay')) month = r[1] instanceof Date ? finMonthKey(r[1]) : String(r[1] || '').trim().replace(/[./]/g, '-').slice(0, 7);
+        else if (a === 'Para birimi' && ['TRY', 'EUR', 'USD'].includes(String(r[1]).trim().toUpperCase())) data.currency = String(r[1]).trim().toUpperCase();
+        else if (a === 'Not' && r[1]) note = String(r[1]);
+        else if (keys.has(code) && r[1] !== '' && r[1] !== undefined && r[1] !== null) { const v = finParseNumber(r[1]); if (v !== null) data[code] = v; }
+      });
+      return { month: /^\d{4}-\d{2}$/.test(month || '') ? month : null, data, note, notes: [] };
+    }
+    // "1.234.567,89" / "1,234,567.89" / 1234567 → sayı
+    function finParseNumber(v) {
+      if (typeof v === 'number') return isFinite(v) ? v : null;
+      let s = String(v).replace(/[^\d,.\-]/g, '');
+      if (!s) return null;
+      const hasC = s.includes(','), hasD = s.includes('.');
+      if (hasC && hasD) {
+        if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.'); // 1.234,56
+        else s = s.replace(/,/g, '');                                                           // 1,234.56
+      } else if (hasD) {
+        if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');                          // 9.000.000
+      } else if (hasC) {
+        s = /^-?\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');         // 9,000,000 | 67,5
+      }
+      const n = Number(s); return isFinite(n) ? n : null;
+    }
+
+    async function finFileToText(file) {
+      const name = file.name.toLowerCase();
+      if (name.endsWith('.pdf')) {
+        await loadScriptOnce(FIN_PDF_URL);
+        const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = FIN_PDF_WORKER;
+        const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+        const pages = [];
+        for (let i = 1; i <= Math.min(pdf.numPages, 15); i++) {
+          const tc = await (await pdf.getPage(i)).getTextContent();
+          // satırları y koordinatına göre birleştir
+          const lines = {}; tc.items.forEach(it => { const y = Math.round(it.transform[5]); (lines[y] = lines[y] || []).push(it); });
+          pages.push(Object.keys(lines).sort((a, b) => b - a).map(y => lines[y].sort((a, b) => a.transform[4] - b.transform[4]).map(it => it.str).join('  ')).join('\n'));
+        }
+        const text = pages.join('\n\n');
+        if (text.replace(/\s/g, '').length < 40) throw new Error('PDF taranmış resim gibi görünüyor, içinden yazı okunamadı. Muhasebeden Excel halini isteyin.');
+        return { text, template: null };
+      }
+      await loadScriptOnce(FIN_XLSX_URL);
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      const first = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+      const template = parseFinTemplate(first);
+      const text = wb.SheetNames.slice(0, 6).map(n => `### Sayfa: ${n}\n` + XLSX.utils.sheet_to_csv(wb.Sheets[n], { FS: ' | ', blankrows: false })).join('\n\n');
+      return { text, template };
+    }
+
+    async function onFinFileChosen(input) {
+      const file = input.files && input.files[0]; input.value = '';
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) return showToast('Dosya çok büyük (en fazla 8 MB).');
+      const key = document.getElementById('fin-month').value;
+      const status = document.getElementById('fin-import-status');
+      const setStatus = (html) => { if (status) { status.classList.remove('hidden'); status.innerHTML = html; } };
+      setStatus(`<span class="inline-flex items-center gap-2"><svg class="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".3" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg> <b>${esc(file.name)}</b> okunuyor…</span>`);
+      try {
+        const { text, template } = await finFileToText(file);
+        let result;
+        if (template && Object.keys(template.data).length) {
+          result = { ...template, source: 'şablon' };
+        } else {
+          setStatus(`<span class="inline-flex items-center gap-2"><svg class="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".3" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg> Kalemler eşleştiriliyor (yapay zekâ)… 10–30 sn sürebilir.</span>`);
+          result = await finExtractWithAI(text.slice(0, 60000), key);
+          result.source = 'yapay zekâ';
+        }
+        const filled = Object.keys(result.data).filter(k => k !== 'currency');
+        if (!filled.length) throw new Error('Dosyada tanıdığım bir gelir/gider kalemi bulamadım.');
+        const target = result.month && result.month !== key ? result.month : key;
+        if (target !== key) { document.getElementById('fin-month').value = target; }
+        if (!result.data.rooms_available && currentHotel) result.data.rooms_available = (Number(currentHotel.total_rooms) || 0) * finDays(target);
+        finPrefill = { key: target, data: result.data, note: result.note, notes: result.notes || [], source: result.source, file: file.name, monthChanged: target !== key };
+        if (status) status.classList.add('hidden');
+        document.getElementById('fin-form').classList.add('hidden');
+        renderFinance();
+        toggleFinForm(true);
+      } catch (err) {
+        setStatus(`<span class="text-rose-700 font-semibold">Dosya okunamadı: ${esc(err.message)}</span>`);
+      }
+    }
+
+    async function finExtractWithAI(text, key) {
+      const fields = finAllFields().map(x => `- ${x.f}: ${x.label}${x.hint ? ' (' + x.hint + ')' : ''}`).join('\n');
+      const prompt = `Bir otelin muhasebe/yönetim raporundan aylık rakamları çıkaracaksın. Rapor Türkçe veya İngilizce olabilir (USALI, kâr-zarar, P&L, mizan özeti vb.).
+Hedef ay: ${key} (rapor birden fazla ay/sütun içeriyorsa bu ayın "gerçekleşen/actual" sütununu kullan; bütçe ve geçen yıl sütunlarını kullanma. Rapor tek ay ise o ayı kullan ve ayını "month" alanına yaz).
+Doldurulacak alanlar (kod: açıklama):
+${fields}
+Eşleştirme ipuçları: Rooms/Oda/Konaklama geliri → rev_rooms; Food & Beverage/Yiyecek İçecek → rev_fnb, exp_fnb; Cost of sales/Satılan malın maliyeti (F&B) → fnb_cos; Spa, Minor operated, Diğer → rev_other/exp_other; Administrative & General/Genel yönetim → und_ag; Sales & Marketing/Satış pazarlama → und_sm; POM/Maintenance/Bakım onarım → und_pom; Utilities/Energy/Enerji → und_util; Information & Telecommunication → und_it; Payroll/Labor/Personel toplamı → payroll; Rooms available/Satılabilir oda → rooms_available; Rooms sold/Occupied rooms/Satılan oda → rooms_sold.
+Kurallar: Sadece raporda açıkça olan rakamları yaz, hesaplama veya tahmin yapma (alt kalemleri toplamak serbest; topladıysan notes'a yaz). Giderleri pozitif sayı olarak yaz. Para birimini (TRY/EUR/USD) belirle. Bulamadığın alanı hiç yazma.
+Sadece şu JSON'u döndür: {"month":"YYYY-MM veya null","currency":"TRY","values":{"kod":sayı},"notes":["kısa Türkçe not, örn: F&B gideri 3 alt kalemin toplamı"]}
+RAPOR:
+${text}`;
+      const raw = await callGeminiWithFallback(prompt, { json: true });
+      let j;
+      try { j = JSON.parse(String(raw).replace(/```json|```/g, '').trim()); }
+      catch (_) { const m = String(raw).match(/\{[\s\S]*\}/); if (!m) throw new Error('Yapay zekâ yanıtı okunamadı.'); j = JSON.parse(m[0]); }
+      const keys = new Set(finAllFields().map(x => x.f));
+      const data = {};
+      Object.entries(j.values || {}).forEach(([k, v]) => { if (keys.has(k)) { const n = finParseNumber(v); if (n !== null) data[k] = Math.abs(n); } });
+      if (['TRY', 'EUR', 'USD'].includes(String(j.currency || '').toUpperCase())) data.currency = String(j.currency).toUpperCase();
+      return { month: /^\d{4}-\d{2}$/.test(j.month || '') ? j.month : null, data, note: null, notes: Array.isArray(j.notes) ? j.notes.slice(0, 8).map(String) : [] };
+    }
+
+    async function financeAiComment() {
+      const key = document.getElementById('fin-month').value;
+      const row = finRow(key); if (!row) return;
+      const k = computeFinance(row.data), kp = computeFinance(finRow(finShift(key, -1))?.data), ky = computeFinance(finRow(finShift(key, -12))?.data);
+      const go = finGuestOps(key), sc = computeHotelScore(k, go);
+      const pick = o => o ? { doluluk: o.occ, adr: o.adr, revpar: o.revpar, toplam_gelir: o.totalRev, gop: o.gop, gop_marji: o.gopPct, personel_orani: o.payrollPct, fnb_maliyet_orani: o.fnbCostPct, oda_marji: o.roomsMargin, fnb_marji: o.fnbMargin } : null;
+      const btn = document.getElementById('fin-ai-btn'), out = document.getElementById('fin-ai');
+      btn.disabled = true; btn.textContent = 'Yorumlanıyor…';
+      out.innerHTML = '<p class="text-slate-400">Rakamlar inceleniyor…</p>';
+      const prompt = `Sen deneyimli bir otel finans direktörüsün. Aşağıdaki aylık verileri bir otel genel müdürü için Türkçe yorumla.
+Otel: ${currentHotel.name}, ${currentHotel.total_rooms} oda. Ay: ${finMonthLabel(key)}. Para birimi: ${finCur(row.data)}. Oranlar 0-1 arası ondalık.
+Bu ay: ${JSON.stringify(pick(k))}
+Önceki ay: ${JSON.stringify(pick(kp))}
+Geçen yıl aynı ay: ${JSON.stringify(pick(ky))}
+Ham kalemler: ${JSON.stringify(row.data)}
+Misafir & operasyon (aynı ay): ${JSON.stringify({ yorum_sayisi: go.reviewCount, ortalama_puan_10_uzerinden: go.avgRating, olumsuz_yorum: go.negative, is_emri: go.ticketCount, cozulen: go.resolvedCount, ort_cozum_dk: go.avgMin })}
+HotelPulse skoru: ${sc.score}
+GM notu: ${row.note || 'yok'}
+Kurallar: En fazla 6 madde. Her madde tek cümle ve somut rakam içersin. Önce en önemli değişimi söyle, sonra nedenini (ADR mi doluluk mu, hangi gider kalemi), sonra varsa misafir/operasyon bağlantısını, en son 2 somut aksiyon öner. Veri yoksa uydurma. Başlık yazma, sadece "- " ile başlayan maddeler yaz.`;
+      try {
+        const text = await callGeminiWithFallback(prompt);
+        const items = String(text || '').split('\n').map(l => l.replace(/^\s*[-*•]\s*/, '').replace(/\*\*/g, '').trim()).filter(Boolean);
+        out.innerHTML = `<ul class="space-y-1.5 list-disc pl-4">${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul><p class="text-[10px] text-slate-400 mt-2">Yapay zekâ yorumudur; kararlardan önce rakamları kontrol edin.</p>`;
+      } catch (err) {
+        out.innerHTML = `<p class="text-rose-700">Yorum alınamadı: ${esc(err.message)}</p>`;
+      } finally { btn.disabled = false; btn.textContent = 'Yorumla'; }
+    }
+
     applyBetaChrome();
     restoreSession();
   </script>
