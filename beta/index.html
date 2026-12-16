@@ -1581,6 +1581,7 @@
           }
           const { data, error } = await sb.from('hotels').select('*').eq('id', hotelId).single();
           if (error || !data) return;
+          const prevTicketIds = new Set((inHouseTickets || []).map(t => String(t && t.id)));
           const remote = parseHotelCloudState(data);
           const b = hpCloudBase[hotelId];
           if (b) {
@@ -1602,6 +1603,7 @@
             if (refreshUI) {
               await refreshStaffCache(hotelId);
               hpRerenderOps();
+              hpNotifyNewTickets(prevTicketIds);
             }
           }
         } catch (e) {
@@ -1679,8 +1681,9 @@
           if (currentHotel && String(currentHotel.id) === String(hotelId)) {
             currentHotel.agoda_url = serialized;
             if (newRev !== undefined) currentHotel.state_rev = newRev;
+            const prevTicketIds = new Set((inHouseTickets || []).map(t => String(t && t.id)));
             hpReloadArrays();
-            if (changed && document.getElementById('hotel-view') && !document.getElementById('hotel-view').classList.contains('hidden')) hpRerenderOps();
+            if (changed && document.getElementById('hotel-view') && !document.getElementById('hotel-view').classList.contains('hidden')) { hpRerenderOps(); hpNotifyNewTickets(prevTicketIds); }
           }
           const cacheItem = adminHotelsCache.find(h => String(h.id) === String(hotelId));
           if (cacheItem) { cacheItem.agoda_url = serialized; if (newRev !== undefined) cacheItem.state_rev = newRev; }
@@ -1692,6 +1695,62 @@
         showToast("Bulut eşitleme uyarısı: " + err.message);
       }
     }
+
+    // Birim şefi bu iş emrini görmeli mi? (ad farklı yazılsa da: "Teknik", "Bakım" → Teknik Servis)
+    function hpSameDept(a, b) {
+      if (!a || !b) return false;
+      if (String(a).toLocaleLowerCase('tr-TR') === String(b).toLocaleLowerCase('tr-TR')) return true;
+      return canonicalDeptName(a) === canonicalDeptName(b);
+    }
+    function hpTicketIsMine(t) {
+      if (!activeStaffDept) return true;
+      return hpSameDept(t.dept, activeStaffDept) || hpSameDept(t.secondaryDept, activeStaffDept) || hpSameDept(t.createdByDept, activeStaffDept);
+    }
+    // Başka cihazdan yeni iş emri düşünce: bildirim, ses, titreşim, sekme başlığında sayı
+    let hpUnseenNew = 0;
+    const hpBaseTitle = document.title;
+    function hpBeep() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+        const ctx = window._hpAudio || (window._hpAudio = new AC());
+        if (ctx.state === 'suspended') ctx.resume();
+        [0, 0.18].forEach(off => {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'sine'; o.frequency.value = 880;
+          g.gain.setValueAtTime(0.0001, ctx.currentTime + off);
+          g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + off + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + off + 0.15);
+          o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + off); o.stop(ctx.currentTime + off + 0.16);
+        });
+      } catch (_) {}
+    }
+    function hpNotifyNewTickets(prevIds) {
+      if (!prevIds || !currentHotel) return;
+      const myLabel = activeStaffDept || 'Genel Müdür';
+      const fresh = inHouseTickets.filter(t => t && !prevIds.has(String(t.id)) && t.status === 'OPEN' && hpTicketIsMine(t) && !hpSameDept(t.createdByDept, myLabel));
+      if (!fresh.length) return;
+      const t = fresh[0];
+      const txt = fresh.length > 1 ? `${fresh.length} yeni iş emri geldi.` : `Yeni iş emri${t.room ? ' · Oda ' + t.room : ''}: ${t.note || t.dept || ''}`.slice(0, 140);
+      showToast((t.priority === 'URGENT' ? '🔴 ACİL · ' : '') + txt);
+      hpBeep();
+      try { if (navigator.vibrate) navigator.vibrate(t.priority === 'URGENT' ? [200, 100, 200, 100, 200] : [180, 80, 180]); } catch (_) {}
+      if (document.hidden) {
+        hpUnseenNew += fresh.length;
+        document.title = `(${hpUnseenNew}) ${hpBaseTitle}`;
+        try {
+          if (window.Notification && Notification.permission === 'granted') {
+            new Notification('HotelPulse · ' + (t.dept || 'İş emri'), { body: txt, tag: 'hp-ticket-' + t.id });
+          }
+        } catch (_) {}
+      }
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && hpUnseenNew) { hpUnseenNew = 0; document.title = hpBaseTitle; } });
+    // Tarayıcı bildirimi izni: kullanıcının ilk dokunuşunda bir kez sorulur (otel ekranındayken)
+    document.addEventListener('click', function hpAskNotif() {
+      if (!currentHotel) return;
+      document.removeEventListener('click', hpAskNotif);
+      try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (_) {}
+    });
 
     // Supabase Realtime: otel kaydı değişince hemen çek
     let hpRtChannel = null, hpRtTimer = null, hpLiveHotelId = null;
@@ -3421,13 +3480,7 @@
     function renderTickets() {
       if (typeof renderOverview === 'function' && currentHotel) setTimeout(renderOverview, 0);
       const list = document.getElementById('tickets-list');
-      const visibleTickets = activeStaffDept 
-        ? inHouseTickets.filter(t =>
-            (t.dept || '').toLowerCase() === activeStaffDept.toLowerCase() ||
-            (t.secondaryDept || '').toLowerCase() === activeStaffDept.toLowerCase() ||
-            (t.createdByDept || '').toLowerCase() === activeStaffDept.toLowerCase()
-          )
-        : inHouseTickets;
+      const visibleTickets = activeStaffDept ? inHouseTickets.filter(hpTicketIsMine) : inHouseTickets;
 
       const openCount = visibleTickets.filter(t => t.status === 'OPEN').length;
       document.getElementById('tab-ticket-count').textContent = openCount;
