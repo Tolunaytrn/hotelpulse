@@ -1462,9 +1462,10 @@
       }
     }
 
-    function hydrateLocalFromHotelCloud(hotelObj) {
+    function hydrateLocalFromHotelCloud(hotelObj, partial = false) {
       if (!hotelObj) return;
       const state = parseHotelCloudState(hotelObj);
+      if (!partial) hpRememberBase(hotelObj.id, state, hotelObj.state_rev);
       if (!state || Object.keys(state).length === 0) return;
       const hId = hotelObj.id;
       if (state.extras) localStorage.setItem(`hotelpulse_extras_${hId}`, JSON.stringify(state.extras));
@@ -1496,104 +1497,225 @@
       return Array.from(map.values()).slice(0, limit);
     }
 
+    // =========================================================
+    // ANLIK EŞİTLEME
+    // Her cihaz, buluttan en son gördüğü hâli ("taban") hatırlar. Kaydederken
+    // sadece bu cihazda gerçekten değişen kayıtlar gönderilir; başka cihazın
+    // yaptığı değişiklik (çözüldü, silindi…) ezilmez. Kayıtlar sırayla yapılır,
+    // aynı anda iki cihaz yazarsa (state_rev) yeniden birleştirilip tekrar denenir.
+    // =========================================================
+    // Benzersiz kayıt kimliği (aynı milisaniyede iki cihazda açılan kayıtlar çakışmasın; sonek sadece harf)
+    function hpNewId(prefix) { let r = ''; for (let i = 0; i < 5; i++) r += String.fromCharCode(97 + Math.floor(Math.random() * 26)); return prefix + Date.now() + '-' + r; }
+    const HP_SYNC_KEYS = [['tickets', 120], ['dailyops', 120], ['vip', 80], ['logs', 80], ['lost', 80], ['competitors', 40]];
+    const hpCloudBase = {};
+    let hpSyncChain = Promise.resolve();
+    function hpSyncQueued(fn) {
+      const p = hpSyncChain.then(fn, fn);
+      hpSyncChain = p.catch(() => {});
+      return p;
+    }
+    function hpIdMap(arr) {
+      const m = new Map();
+      (Array.isArray(arr) ? arr : []).forEach(it => { if (it && it.id !== undefined && it.id !== null) m.set(String(it.id), JSON.stringify(it)); });
+      return m;
+    }
+    function hpRememberBase(hotelId, state, rev) {
+      const cols = {};
+      HP_SYNC_KEYS.forEach(([k]) => { cols[k] = hpIdMap(state && state[k]); });
+      hpCloudBase[hotelId] = { rev: (rev === undefined ? null : rev), cols };
+    }
+    function hpReadLocal(hotelId, key) {
+      try { const v = JSON.parse(localStorage.getItem(`hotelpulse_${key}_${hotelId}`) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; }
+    }
+    // Üç yönlü birleştirme: yerel, uzak ve ortak taban
+    function hpMerge3(localArr, remoteArr, baseMap, limit) {
+      if (!baseMap) return mergeUniqueById(localArr, remoteArr, limit);
+      const local = (Array.isArray(localArr) ? localArr : []).filter(x => x && x.id !== undefined && x.id !== null);
+      const remote = (Array.isArray(remoteArr) ? remoteArr : []).filter(x => x && x.id !== undefined && x.id !== null);
+      const remoteMap = new Map(remote.map(r => [String(r.id), r]));
+      const localIds = new Set(local.map(l => String(l.id)));
+      const out = [];
+      remote.forEach(r => { const id = String(r.id); if (!localIds.has(id) && !baseMap.has(id)) out.push(r); });
+      local.forEach(l => {
+        const id = String(l.id), b = baseMap.get(id), r = remoteMap.get(id);
+        if (b === undefined) out.push(l);                       // bu cihazda yeni eklendi
+        else if (JSON.stringify(l) !== b) { if (r) out.push(l); } // bu cihazda değişti (başkası sildiyse silinmiş kalır)
+        else if (r) out.push(r);                                // değişmedi: buluttaki güncel hâli al
+      });
+      return out.slice(0, limit);
+    }
+    function hpReloadArrays() {
+      inHouseTickets = JSON.parse(localStorage.getItem(getStorageKey('tickets')) || '[]');
+      dailyOpsLogs = JSON.parse(localStorage.getItem(getStorageKey('dailyops')) || '[]');
+      specialDays = JSON.parse(localStorage.getItem(getStorageKey('vip')) || '[]');
+      shiftLogs = JSON.parse(localStorage.getItem(getStorageKey('logs')) || '[]');
+      lostItems = JSON.parse(localStorage.getItem(getStorageKey('lost')) || '[]');
+      competitors = JSON.parse(localStorage.getItem(getStorageKey('competitors')) || '[]');
+    }
+    // Ekranı yenile; yazılmakta olan çözüm notlarını ve imleci koru
+    function hpRerenderOps() {
+      const ae = document.activeElement, aeId = ae && ae.id;
+      let selS = null, selE = null;
+      try { selS = ae.selectionStart; selE = ae.selectionEnd; } catch (_) {}
+      const drafts = {};
+      document.querySelectorAll('[id^="tk-res-"]').forEach(n => { drafts[n.id] = n.value; });
+      const safe = fn => { try { fn(); } catch (e) { console.warn(e); } };
+      safe(populateHotelDepartmentDropdowns);
+      safe(renderTickets); safe(renderDailyOps); safe(renderSpecialDays); safe(renderShiftLogs);
+      safe(renderLostItems); safe(renderCompetitors); safe(renderReportsSummary); safe(renderActionPlan);
+      Object.keys(drafts).forEach(id => { const n = document.getElementById(id); if (n) n.value = drafts[id]; });
+      if (aeId) {
+        const n = document.getElementById(aeId);
+        if (n && n !== document.activeElement) { try { n.focus(); if (selS !== null) n.setSelectionRange(selS, selE); } catch (_) {} }
+      }
+    }
+
     async function pullLatestHotelStateFromCloud(hotelId, refreshUI = false) {
       if (!sb || !hotelId) return;
-      try {
-        const { data, error } = await sb.from('hotels').select('*').eq('id', hotelId).single();
-        if (error || !data) return;
-        hydrateLocalFromHotelCloud(data);
-        if (currentHotel && String(currentHotel.id) === String(hotelId)) {
-          currentHotel = data;
-          if (refreshUI) {
-            inHouseTickets = JSON.parse(localStorage.getItem(getStorageKey('tickets')) || '[]');
-            dailyOpsLogs = JSON.parse(localStorage.getItem(getStorageKey('dailyops')) || '[]');
-            specialDays = JSON.parse(localStorage.getItem(getStorageKey('vip')) || '[]');
-            shiftLogs = JSON.parse(localStorage.getItem(getStorageKey('logs')) || '[]');
-            lostItems = JSON.parse(localStorage.getItem(getStorageKey('lost')) || '[]');
-            competitors = JSON.parse(localStorage.getItem(getStorageKey('competitors')) || '[]');
-            await refreshStaffCache(hotelId);
-            populateHotelDepartmentDropdowns();
-            renderTickets();
-            renderDailyOps();
-            renderSpecialDays();
-            renderShiftLogs();
-            renderLostItems();
-            renderCompetitors();
-            renderReportsSummary();
-            renderActionPlan();
+      return hpSyncQueued(async () => {
+        try {
+          const base = hpCloudBase[hotelId];
+          if (base && base.rev !== null) {
+            const { data: revRow, error: revErr } = await sb.from('hotels').select('state_rev').eq('id', hotelId).single();
+            if (!revErr && revRow && revRow.state_rev === base.rev) return; // değişiklik yok
           }
+          const { data, error } = await sb.from('hotels').select('*').eq('id', hotelId).single();
+          if (error || !data) return;
+          const remote = parseHotelCloudState(data);
+          const b = hpCloudBase[hotelId];
+          if (b) {
+            // Bu cihazda henüz buluta gitmemiş değişiklikleri koruyarak birleştir
+            HP_SYNC_KEYS.forEach(([k, lim]) => {
+              const merged = hpMerge3(hpReadLocal(hotelId, k), remote[k], b.cols[k], lim);
+              localStorage.setItem(`hotelpulse_${k}_${hotelId}`, JSON.stringify(merged));
+            });
+            const rest = Object.assign({}, remote);
+            HP_SYNC_KEYS.forEach(([k]) => { delete rest[k]; });
+            hydrateLocalFromHotelCloud({ id: hotelId, agoda_url: '__HP_STATE__:' + JSON.stringify(rest) }, true);
+            hpRememberBase(hotelId, remote, data.state_rev);
+          } else {
+            hydrateLocalFromHotelCloud(data);
+          }
+          if (currentHotel && String(currentHotel.id) === String(hotelId)) {
+            currentHotel = data;
+            hpReloadArrays();
+            if (refreshUI) {
+              await refreshStaffCache(hotelId);
+              hpRerenderOps();
+            }
+          }
+        } catch (e) {
+          console.warn("Arka plan yenileme uyarısı:", e);
         }
-      } catch (e) {
-        console.warn("Arka plan yenileme uyarısı:", e);
-      }
+      });
     }
 
     async function pushHotelStateToCloud(hotelId, deletedIds = {}) {
       if (!sb || !hotelId) return;
+      return hpSyncQueued(() => hpPushNow(hotelId, deletedIds));
+    }
+
+    async function hpPushNow(hotelId, deletedIds = {}) {
       try {
-        // Çakışmayı önlemek için önce sunucudaki son kaydı oku ve yerel değişikliklerle birleştir
-        let remoteState = {};
-        const { data: latestRow } = await sb.from('hotels').select('agoda_url').eq('id', hotelId).single();
-        if (latestRow) {
-          remoteState = parseHotelCloudState(latestRow);
-        }
-
         const filterDeleted = (arr, delSet) => (Array.isArray(arr) ? arr : []).filter(x => !delSet || !delSet.has(String(x.id)));
+        for (let attempt = 0; attempt < 5; attempt++) {
+          // Çakışmayı önlemek için önce sunucudaki son kaydı oku ve yerel değişikliklerle birleştir
+          const { data: latestRow, error: readErr } = await sb.from('hotels').select('*').eq('id', hotelId).single();
+          if (readErr) { showToast("Bulut eşitleme uyarısı: " + readErr.message); return; }
+          const remoteState = latestRow ? parseHotelCloudState(latestRow) : {};
+          const base = hpCloudBase[hotelId];
+          const snap = {}, merged = {};
+          HP_SYNC_KEYS.forEach(([k, lim]) => {
+            const loc = hpReadLocal(hotelId, k);
+            snap[k] = hpIdMap(loc);
+            merged[k] = hpMerge3(loc, filterDeleted(remoteState[k], deletedIds[k]), base && base.cols[k], lim);
+          });
 
-        const localTickets = JSON.parse(localStorage.getItem(`hotelpulse_tickets_${hotelId}`) || '[]');
-        const localOps = JSON.parse(localStorage.getItem(`hotelpulse_dailyops_${hotelId}`) || '[]');
-        const localVip = JSON.parse(localStorage.getItem(`hotelpulse_vip_${hotelId}`) || '[]');
-        const localLogs = JSON.parse(localStorage.getItem(`hotelpulse_logs_${hotelId}`) || '[]');
-        const localLost = JSON.parse(localStorage.getItem(`hotelpulse_lost_${hotelId}`) || '[]');
-        const localComps = JSON.parse(localStorage.getItem(`hotelpulse_competitors_${hotelId}`) || '[]');
+          const payloadState = {
+            extras: JSON.parse(localStorage.getItem(`hotelpulse_extras_${hotelId}`) || '{}'),
+            tickets: merged.tickets,
+            dailyops: merged.dailyops,
+            vip: merged.vip,
+            logs: merged.logs,
+            lost: merged.lost,
+            competitors: merged.competitors,
+            dept_phones: JSON.parse(localStorage.getItem(`hotelpulse_dept_phones_${hotelId}`) || '{}'),
+            action_plan: (() => {
+              let loc = null;
+              try { loc = JSON.parse(localStorage.getItem(`hotelpulse_plan_${hotelId}`) || 'null'); } catch (_) {}
+              const rem = remoteState.action_plan;
+              if (loc && (!rem || String(loc.updatedAt || '') >= String(rem.updatedAt || ''))) return loc;
+              return rem || loc || null;
+            })(),
+            self_room_price: localStorage.getItem(`hotelpulse_self_price_${hotelId}`) || '6500'
+          };
+          const serialized = '__HP_STATE__:' + JSON.stringify(payloadState);
+          const hasRev = latestRow && latestRow.state_rev !== undefined && latestRow.state_rev !== null;
+          let q = sb.from('hotels').update({ agoda_url: serialized }).eq('id', hotelId);
+          if (hasRev) q = q.eq('state_rev', latestRow.state_rev);
+          const { data: upd, error: upErr } = await q.select('*');
+          if (upErr) {
+            showToast("Bulut kayıt uyarısı: " + upErr.message);
+            return;
+          }
+          if (!upd || !upd.length) {
+            if (hasRev) continue; // arada başka cihaz yazdı: tekrar oku, birleştir
+            showToast("Bulut kayıt uyarısı: kayıt yetkisi yok.");
+            return;
+          }
+          const newRev = upd[0].state_rev;
 
-        const mergedTickets = mergeUniqueById(localTickets, filterDeleted(remoteState.tickets, deletedIds.tickets), 120);
-        const mergedOps = mergeUniqueById(localOps, filterDeleted(remoteState.dailyops, deletedIds.dailyops), 120);
-        const mergedVip = mergeUniqueById(localVip, filterDeleted(remoteState.vip, deletedIds.vip), 80);
-        const mergedLogs = mergeUniqueById(localLogs, filterDeleted(remoteState.logs, deletedIds.logs), 80);
-        const mergedLost = mergeUniqueById(localLost, filterDeleted(remoteState.lost, deletedIds.lost), 80);
-        const mergedComps = mergeUniqueById(localComps, filterDeleted(remoteState.competitors, deletedIds.competitors), 40);
+          // Kayıt sürerken bu cihazda yapılan yeni değişiklikleri kaybetmeden yereli güncelle
+          let changed = false;
+          HP_SYNC_KEYS.forEach(([k, lim]) => {
+            const cur = hpReadLocal(hotelId, k);
+            const fin = hpMerge3(cur, merged[k], snap[k], lim);
+            const finStr = JSON.stringify(fin);
+            if (finStr !== JSON.stringify(cur)) changed = true;
+            localStorage.setItem(`hotelpulse_${k}_${hotelId}`, finStr);
+          });
+          hpRememberBase(hotelId, payloadState, newRev === undefined ? null : newRev);
 
-        localStorage.setItem(`hotelpulse_tickets_${hotelId}`, JSON.stringify(mergedTickets));
-        localStorage.setItem(`hotelpulse_dailyops_${hotelId}`, JSON.stringify(mergedOps));
-        localStorage.setItem(`hotelpulse_vip_${hotelId}`, JSON.stringify(mergedVip));
-        localStorage.setItem(`hotelpulse_logs_${hotelId}`, JSON.stringify(mergedLogs));
-        localStorage.setItem(`hotelpulse_lost_${hotelId}`, JSON.stringify(mergedLost));
-        localStorage.setItem(`hotelpulse_competitors_${hotelId}`, JSON.stringify(mergedComps));
-
-        const payloadState = {
-          extras: JSON.parse(localStorage.getItem(`hotelpulse_extras_${hotelId}`) || '{}'),
-          tickets: mergedTickets,
-          dailyops: mergedOps,
-          vip: mergedVip,
-          logs: mergedLogs,
-          lost: mergedLost,
-          competitors: mergedComps,
-          dept_phones: JSON.parse(localStorage.getItem(`hotelpulse_dept_phones_${hotelId}`) || '{}'),
-          action_plan: (() => {
-            let loc = null;
-            try { loc = JSON.parse(localStorage.getItem(`hotelpulse_plan_${hotelId}`) || 'null'); } catch (_) {}
-            const rem = remoteState.action_plan;
-            if (loc && (!rem || String(loc.updatedAt || '') >= String(rem.updatedAt || ''))) return loc;
-            return rem || loc || null;
-          })(),
-          self_room_price: localStorage.getItem(`hotelpulse_self_price_${hotelId}`) || '6500'
-        };
-        const serialized = '__HP_STATE__:' + JSON.stringify(payloadState);
-        const { error: upErr } = await sb.from('hotels').update({ agoda_url: serialized }).eq('id', hotelId);
-        if (upErr) {
-          showToast("Bulut kayıt uyarısı: " + upErr.message);
+          if (currentHotel && String(currentHotel.id) === String(hotelId)) {
+            currentHotel.agoda_url = serialized;
+            if (newRev !== undefined) currentHotel.state_rev = newRev;
+            hpReloadArrays();
+            if (changed && document.getElementById('hotel-view') && !document.getElementById('hotel-view').classList.contains('hidden')) hpRerenderOps();
+          }
+          const cacheItem = adminHotelsCache.find(h => String(h.id) === String(hotelId));
+          if (cacheItem) { cacheItem.agoda_url = serialized; if (newRev !== undefined) cacheItem.state_rev = newRev; }
           return;
         }
-        if (currentHotel && String(currentHotel.id) === String(hotelId)) {
-          currentHotel.agoda_url = serialized;
-        }
-        const cacheItem = adminHotelsCache.find(h => String(h.id) === String(hotelId));
-        if (cacheItem) cacheItem.agoda_url = serialized;
+        showToast("Aynı anda çok sayıda değişiklik var, kayıt birazdan tekrar denenecek.");
+        setTimeout(() => pushHotelStateToCloud(hotelId), 3000);
       } catch (err) {
         showToast("Bulut eşitleme uyarısı: " + err.message);
       }
     }
+
+    // Supabase Realtime: otel kaydı değişince hemen çek
+    let hpRtChannel = null, hpRtTimer = null, hpLiveHotelId = null;
+    function hpStartLiveSync(hotelId) {
+      hpLiveHotelId = hotelId;
+      if (!sb || typeof sb.channel !== 'function') return;
+      try {
+        if (hpRtChannel) { sb.removeChannel(hpRtChannel); hpRtChannel = null; }
+        hpRtChannel = sb.channel('hp-hotel-' + hotelId)
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'hotels', filter: 'id=eq.' + hotelId }, () => {
+            clearTimeout(hpRtTimer);
+            hpRtTimer = setTimeout(() => {
+              if (currentHotel && String(currentHotel.id) === String(hotelId)) pullLatestHotelStateFromCloud(hotelId, true);
+            }, 300);
+          })
+          .subscribe();
+      } catch (e) { console.warn('Anlık bağlantı kurulamadı:', e); }
+    }
+    function hpPullNowIfVisible() {
+      if (currentHotel && !document.hidden) pullLatestHotelStateFromCloud(currentHotel.id, true);
+    }
+    document.addEventListener('visibilitychange', hpPullNowIfVisible);
+    window.addEventListener('focus', hpPullNowIfVisible);
+    window.addEventListener('online', hpPullNowIfVisible);
 
     function getStorageKey(prefix) {
       return `hotelpulse_${prefix}_${currentHotel ? currentHotel.id : 'default'}`;
@@ -2277,7 +2399,8 @@
         if (currentHotel && !document.hidden) {
           pullLatestHotelStateFromCloud(currentHotel.id, true);
         }
-      }, 20000);
+      }, 15000);
+      hpStartLiveSync(currentHotel.id);
 
       const gmElements = document.querySelectorAll('.gm-only-nav');
       if (activeStaffDept) {
@@ -2554,7 +2677,7 @@
         showToast("Günlük birim hareketi güncellendi.");
       } else {
         dailyOpsLogs.unshift({
-          id: 'do-' + Date.now(),
+          id: hpNewId('do-'),
           dept,
           metric,
           staff,
@@ -2782,7 +2905,7 @@
         if (idx > -1) competitors[idx] = { id: editId, name, score, price };
         showToast("Rakip tesis bilgileri güncellendi.");
       } else {
-        competitors.unshift({ id: 'c-' + Date.now(), name, score, price });
+        competitors.unshift({ id: hpNewId('c-'), name, score, price });
         showToast("Rakip tesis tabloya eklendi.");
       }
 
@@ -3196,7 +3319,7 @@
       }
 
       const ticket = {
-        id: 't-' + Date.now(),
+        id: hpNewId('t-'),
         room,
         priority,
         dept,
@@ -3477,7 +3600,7 @@
       e.preventDefault();
       const editId = document.getElementById('crm-edit-id').value;
       const item = {
-        id: editId || ('v-' + Date.now()),
+        id: editId || hpNewId('v-'),
         name: document.getElementById('crm-name').value.trim(),
         room: document.getElementById('crm-room').value.trim(),
         tag: document.getElementById('crm-tag').value,
@@ -3587,7 +3710,7 @@
         showToast("Vardiya notu güncellendi.");
       } else {
         shiftLogs.unshift({
-          id: 'l-' + Date.now(),
+          id: hpNewId('l-'),
           shift,
           staff,
           note,
@@ -3664,7 +3787,7 @@
         showToast("Kayıp eşya kaydı güncellendi.");
       } else {
         lostItems.unshift({
-          id: 'lf-' + Date.now(),
+          id: hpNewId('lf-'),
           room,
           item,
           phone,
@@ -4898,7 +5021,7 @@
       const now = new Date();
       const rd = new Date(r.review_date || r.created_at);
       const ticket = {
-        id: 't-' + Date.now(),
+        id: hpNewId('t-'),
         room: document.getElementById('tf-room-' + id).value.trim() || '-',
         priority: document.getElementById('tf-pri-' + id).value || 'NORMAL',
         dept, secondaryDept,
