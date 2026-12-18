@@ -3,7 +3,18 @@
 *Made by Tolunay Turan*
 
 Excel'deki kontrat fiyatlarını Juniper Extranet'teki **Quick Rates Upload** penceresine işleyen Chrome eklentisi.
-Girişi siz yaparsınız; bot sadece açık olan pencereyi doldurur. Şifre istemez, hiçbir yere veri göndermez.
+Girişi siz yaparsınız; bot sadece açık olan pencereyi doldurur. Juniper şifrenizi istemez ve Juniper verinizi
+hiçbir yere göndermez. Yalnızca lisans doğrulaması için (aşağıya bakın) bir cihaz kodu ve yazdığınız otel adı
+lisans sunucusuna gönderilir.
+
+## İzin / lisans
+Eklenti ilk açıldığında panelde **"Bu cihaz için izin iste"** çıkar. Otel/firma adını yazıp **İzin iste**'ye basın.
+İstek yöneticiye düşer; yönetici **onayladıktan** sonra eklenti çalışır. Onaylanana kadar **Yeniden kontrol et**'e
+basarak durumu tazeleyebilirsiniz.
+
+- Her bilgisayar ayrı onaylanır. Dosyalar başka bir bilgisayara kopyalanırsa o cihaz yeniden izin istemek zorundadır.
+- Yöneticinin cihazınızı tanıması için paneldeki **Cihaz kodu**'nu (6 hane) söyleyin.
+- İnternet gereklidir; eklenti açılışta ve iş başlarken izni kontrol eder (kısa süreli internet kesintisine toleranslıdır).
 
 ## Kurulum (bir kerelik)
 1. `juniper-fiyat-botu.zip` dosyasını bir klasöre çıkarın (ör. `Belgeler\juniper-fiyat-botu`). Klasörü silmeyin.

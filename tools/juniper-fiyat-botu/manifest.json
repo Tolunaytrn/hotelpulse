@@ -1,12 +1,18 @@
 {
   "manifest_version": 3,
   "name": "Juniper Fiyat Botu",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "author": "Tolunay Turan",
   "description": "Excel'deki kontrat fiyatlarını, Min Stay ve Release değerlerini Juniper Extranet'e otomatik işler ve onaylar. Made by Tolunay Turan.",
   "permissions": [
     "storage"
   ],
+  "host_permissions": [
+    "https://zyzdbnaekyovbtsoqtcy.supabase.co/*"
+  ],
+  "background": {
+    "service_worker": "bg.js"
+  },
   "content_scripts": [
     {
       "matches": [
@@ -19,6 +25,7 @@
       "js": [
         "xlsx.js",
         "mapper.js",
+        "license.js",
         "content.js"
       ]
     },
@@ -66,6 +73,7 @@
       "js": [
         "xlsx.js",
         "mapper.js",
+        "license.js",
         "auto.js"
       ]
     }

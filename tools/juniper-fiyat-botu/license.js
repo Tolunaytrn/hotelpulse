@@ -1,0 +1,72 @@
+// Lisans / izin denetimi. İzole dünyada (chrome.* erişimi olan) çalışır.
+// Tabloya hiç dokunmaz; arka plan servis çalışanı üzerinden edge function'a sorar.
+(function () {
+  const GRACE = 48 * 3600 * 1000; // sunucuya ulaşılamazsa, son "aktif" sonucu bu süre geçerli
+  const FRESH = 60 * 60 * 1000;   // bu süreden yeni bir kontrol varsa tekrar sormaya gerek yok
+
+  async function machineId() {
+    const s = await chrome.storage.local.get(['jqr_machine']);
+    if (s.jqr_machine) return s.jqr_machine;
+    const id = 'm-' + (crypto.randomUUID ? crypto.randomUUID()
+      : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2));
+    await chrome.storage.local.set({ jqr_machine: id });
+    return id;
+  }
+
+  function ask(action, extra) {
+    return new Promise((resolve) => {
+      let done = false;
+      const to = setTimeout(() => { if (!done) { done = true; resolve({ ok: false, net: true }); } }, 15000);
+      try {
+        chrome.runtime.sendMessage(Object.assign({ __jqrlic: true, action }, extra || {}), (res) => {
+          if (done) return;
+          done = true; clearTimeout(to);
+          if (chrome.runtime.lastError || !res) resolve({ ok: false, net: true });
+          else resolve(res);
+        });
+      } catch (e) { if (!done) { done = true; clearTimeout(to); resolve({ ok: false, net: true }); } }
+    });
+  }
+
+  async function callServer(action, label) {
+    const machine = await machineId();
+    return ask(action, { machine, label });
+  }
+
+  async function cached() {
+    const s = await chrome.storage.local.get(['jqr_lic']);
+    return s.jqr_lic || null;
+  }
+
+  // Dönüş: { status, label, expires_at, offline }
+  // status: 'active' | 'pending' | 'banned' | 'expired' | 'none' | 'offline'
+  async function check(force) {
+    const now = Date.now();
+    const c = await cached();
+    if (!force && c && (now - (c.at || 0)) < FRESH) return Object.assign({}, c, { offline: false });
+
+    const r = await callServer('check');
+    if (r && r.ok && r.status) {
+      const rec = { status: r.status, label: r.label || (c && c.label) || '', expires_at: r.expires_at || null, at: now };
+      await chrome.storage.local.set({ jqr_lic: rec });
+      return Object.assign({}, rec, { offline: false });
+    }
+    // Sunucuya ulaşılamadı: son "aktif" sonucu süresi dolmadıysa kabul et.
+    if (c && c.status === 'active' && (now - (c.at || 0)) < GRACE) {
+      if (c.expires_at && new Date(c.expires_at).getTime() < now) return { status: 'expired', label: c.label, expires_at: c.expires_at, offline: true };
+      return { status: 'active', label: c.label, expires_at: c.expires_at, offline: true };
+    }
+    return { status: 'offline', offline: true };
+  }
+
+  async function register(label) {
+    const r = await callServer('register', label);
+    if (r && r.ok && r.status) {
+      await chrome.storage.local.set({ jqr_lic: { status: r.status, label: r.label || label || '', expires_at: r.expires_at || null, at: Date.now() } });
+      return r;
+    }
+    return r || { ok: false, net: true };
+  }
+
+  window.JQRLic = { check, register, machineId };
+})();

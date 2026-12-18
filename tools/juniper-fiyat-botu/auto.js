@@ -24,6 +24,15 @@
   let stopReq = false;
   let waitingCheck = null; // resolve fonksiyonu
   let message = null;
+  let lic = null;        // { status, label, expires_at, offline } — JQRLic.check sonucu
+  let licBusy = false;   // izin iste / yeniden kontrol sürerken
+  let machineCode = '';  // cihaz kimliği (gösterim için)
+
+  async function refreshLic(force) {
+    try { lic = await JQRLic.check(force); } catch (e) { lic = { status: 'offline' }; }
+    render();
+    return lic;
+  }
 
   function save(keys) {
     const o = {};
@@ -367,6 +376,12 @@
     if (running) return;
     const sh = sheet();
     if (!sh) return;
+    // İş başlamadan önce lisansı tazele: onay kalkmış/banlanmışsa çalışmasın.
+    lic = await refreshLic(true);
+    if (!lic || lic.status !== 'active') {
+      message = { type: 'err', text: 'Lisans aktif değil, işlem başlatılamaz.' };
+      cancelAutoStart(); render(); return;
+    }
     if (!resume || !state.arun || state.arun.planKey !== planKey()) {
       const steps = buildSteps();
       if (!steps.length) { message = { type: 'warn', text: 'Yapılacak adım yok.' }; render(); return; }
@@ -527,6 +542,48 @@
       text);
   }
 
+  async function doRegister(label) {
+    if (licBusy) return;
+    licBusy = true; render();
+    try { await JQRLic.register(label); } catch (e) { /* yoksay */ }
+    await refreshLic(true);
+    licBusy = false; render();
+  }
+
+  function renderLicense(bd) {
+    if (licBusy) { bd.append(el('div', { class: 'msg ok' }, 'Lütfen bekleyin…')); bd.append(el('div', { class: 'credit' }, 'Made by Tolunay Turan')); return; }
+    const st = lic && lic.status;
+    const recheck = el('button', { class: 'btn', on: { click: () => refreshLic(true) } }, 'Yeniden kontrol et');
+
+    if (!lic) {
+      bd.append(el('div', { class: 'msg ok' }, 'Lisans kontrol ediliyor…'));
+    } else if (st === 'none') {
+      let name = '';
+      bd.append(
+        el('div', { class: 'msg warn' }, 'Bu cihaz için henüz izin yok. Otel adınızı yazıp izin isteyin; yönetici onayından sonra çalışır.'),
+        el('div', { class: 'row' },
+          el('input', { type: 'text', placeholder: 'Otel / firma adı', style: 'flex:1', on: { input: (e) => { name = e.target.value; } } })),
+        el('div', { class: 'row' },
+          el('button', { class: 'btn green', on: { click: () => doRegister((name || '').trim()) } }, 'İzin iste')));
+    } else if (st === 'pending') {
+      bd.append(
+        el('div', { class: 'msg warn' }, 'İzniniz yönetici onayı bekliyor' + (lic.label ? ' (' + lic.label + ')' : '') + '. Onaylanınca bu ekran kaybolur.'),
+        el('div', { class: 'row' }, recheck));
+    } else if (st === 'banned') {
+      bd.append(el('div', { class: 'msg err' }, 'Bu cihazın erişimi kapatılmış. Lütfen yönetici ile görüşün.'), el('div', { class: 'row' }, recheck));
+    } else if (st === 'expired') {
+      bd.append(el('div', { class: 'msg err' }, 'Lisans süreniz dolmuş. Lütfen yönetici ile görüşün.'), el('div', { class: 'row' }, recheck));
+    } else { // offline
+      bd.append(el('div', { class: 'msg err' }, 'Lisans sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.'), el('div', { class: 'row' }, recheck));
+    }
+    bd.append(el('div', { class: 'credit', style: 'opacity:.7' }, 'Cihaz kodu: ' + licCode()));
+    bd.append(el('div', { class: 'credit' }, 'Made by Tolunay Turan'));
+  }
+
+  function licCode() {
+    return machineCode ? machineCode.slice(-6) : '…';
+  }
+
   function render() {
     const logEl = root.querySelector('.log');
     const keepScroll = logEl && logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
@@ -540,6 +597,9 @@
     if (!state.aui.open) return;
     const bd = el('div', { class: 'bd' });
     box.append(bd);
+
+    // Lisans kapısı: aktif değilse otomasyon arayüzü gösterilmez.
+    if (!lic || lic.status !== 'active') { renderLicense(bd); return; }
 
     bd.append(el('div', { class: 'row' },
       el('label', null, 'Excel:'),
@@ -711,11 +771,15 @@
     if (s.jqr_arun && !running) state.arun = s.jqr_arun;
     if (s.jqr_aui) state.aui = Object.assign(state.aui, s.jqr_aui);
   }
-  store.get(['jqr_plan', 'jqr_settings', 'jqr_bounds', 'jqr_aopt', 'jqr_arun', 'jqr_aui']).then((s) => {
+  store.get(['jqr_plan', 'jqr_settings', 'jqr_bounds', 'jqr_aopt', 'jqr_arun', 'jqr_aui']).then(async (s) => {
     load(s);
     if (state.arun && state.arun.status === 'running') state.arun.status = 'stopped'; // sayfa yenilendi
     render();
-    if (state.arun && state.arun.status === 'reload' && state.arun.planKey === planKey() && Date.now() - (state.arun.reloadAt || 0) < 15 * 60000) {
+    try { machineCode = await JQRLic.machineId(); } catch (e) { /* yoksay */ }
+    await refreshLic(false);
+    if (lic && lic.status === 'active' &&
+        state.arun && state.arun.status === 'reload' && state.arun.planKey === planKey() &&
+        Date.now() - (state.arun.reloadAt || 0) < 15 * 60000) {
       autoResume();
     } else if (state.arun && state.arun.status === 'reload') {
       state.arun.status = 'stopped';

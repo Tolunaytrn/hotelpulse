@@ -107,6 +107,39 @@
   }
 
   let message = null; // {type, text}
+  let lic = null;
+  let licBusy = false;
+  let machineCode = '';
+
+  async function refreshLic(force) {
+    try { lic = await JQRLic.check(force); } catch (e) { lic = { status: 'offline' }; }
+    render();
+    return lic;
+  }
+  async function doRegister(label) {
+    if (licBusy) return;
+    licBusy = true; render();
+    try { await JQRLic.register(label); } catch (e) { /* yoksay */ }
+    await refreshLic(true);
+    licBusy = false; render();
+  }
+  function renderLicense(bd) {
+    if (licBusy) { bd.append(el('div', { class: 'msg ok' }, 'Lütfen bekleyin…')); return; }
+    const st = lic && lic.status;
+    const recheck = el('button', { class: 'btn', on: { click: () => refreshLic(true) } }, 'Yeniden kontrol et');
+    if (!lic) bd.append(el('div', { class: 'msg ok' }, 'Lisans kontrol ediliyor…'));
+    else if (st === 'none') {
+      let name = '';
+      bd.append(
+        el('div', { class: 'msg warn' }, 'Bu cihaz için izin yok. Otel adınızı yazıp izin isteyin.'),
+        el('div', { class: 'row' }, el('input', { type: 'text', placeholder: 'Otel / firma adı', style: 'flex:1', on: { input: (e) => { name = e.target.value; } } })),
+        el('div', { class: 'row' }, el('button', { class: 'btn green', on: { click: () => doRegister((name || '').trim()) } }, 'İzin iste')));
+    } else if (st === 'pending') bd.append(el('div', { class: 'msg warn' }, 'İzniniz yönetici onayı bekliyor.'), el('div', { class: 'row' }, recheck));
+    else if (st === 'banned') bd.append(el('div', { class: 'msg err' }, 'Bu cihazın erişimi kapatılmış.'), el('div', { class: 'row' }, recheck));
+    else if (st === 'expired') bd.append(el('div', { class: 'msg err' }, 'Lisans süreniz dolmuş.'), el('div', { class: 'row' }, recheck));
+    else bd.append(el('div', { class: 'msg err' }, 'Lisans sunucusuna ulaşılamadı.'), el('div', { class: 'row' }, recheck));
+    bd.append(el('div', { class: 'muted' }, 'Cihaz kodu: ' + (machineCode ? machineCode.slice(-6) : '…')));
+  }
 
   function currentSheet() {
     const p = state.plan;
@@ -167,6 +200,8 @@
     if (!state.ui.open) return;
     const bd = el('div', { class: 'bd' });
     box.append(bd);
+
+    if (!lic || lic.status !== 'active') { renderLicense(bd); return; }
 
     // Excel
     const file = el('input', { type: 'file', accept: '.xlsx', on: { change: (e) => { const f = e.target.files[0]; e.target.value = ''; loadExcel(f); } } });
@@ -609,5 +644,7 @@
     if (s.jqr_ui) state.ui = Object.assign(state.ui, s.jqr_ui, { period: null });
     render();
     ready = true;
+    JQRLic.machineId().then((m) => { machineCode = m; }).catch(() => {});
+    refreshLic(false);
   });
 })();
