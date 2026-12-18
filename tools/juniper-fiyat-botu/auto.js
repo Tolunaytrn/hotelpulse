@@ -392,7 +392,8 @@
       }
     } catch (e) {
       run0.status = 'stopped';
-      const t = String(e && e.message ? e.message : e);
+      let t = String(e && e.message ? e.message : e);
+      if (/context invalidated/i.test(t)) t = 'Eklenti güncellendiği için bu sayfanın bağlantısı koptu. Sayfayı F5 ile yenileyin, sonra "Kaldığı yerden devam"a basın.';
       log('✖ ' + t);
       message = { type: t === 'Durduruldu.' ? 'warn' : 'err', text: t + '\n\nSorunu giderip "Kaldığı yerden devam"a basabilirsiniz. Onaylanmamış işlemler "Actions pending to confirm" listesinde durur.' };
     }
@@ -581,7 +582,9 @@
       message = { type: 'ok', text: 'Excel analiz edildi.' };
       scheduleAutoStart();
     } catch (e) {
-      message = { type: 'err', text: 'Excel okunamadı: ' + e.message };
+      message = /context invalidated/i.test(e.message)
+        ? { type: 'err', text: 'Eklenti güncellendiği için bu sayfanın bağlantısı koptu. Sayfayı F5 ile yenileyip Excel\'i tekrar seçin.' }
+        : { type: 'err', text: 'Excel okunamadı: ' + e.message };
     }
     render();
   }

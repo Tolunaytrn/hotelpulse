@@ -418,7 +418,9 @@
       await save(['plan', 'ui']);
       message = { type: 'ok', text: 'Excel okundu: ' + sheets[0].parsed.periods.length + ' dönem, ' + sheets[0].parsed.blocks.length + ' oda bloğu.' };
     } catch (e) {
-      message = { type: 'err', text: 'Excel okunamadı: ' + e.message };
+      message = /context invalidated/i.test(e.message)
+        ? { type: 'err', text: 'Eklenti güncellendiği için bu sayfanın bağlantısı koptu. Sayfayı F5 ile yenileyip Excel\'i tekrar seçin.' }
+        : { type: 'err', text: 'Excel okunamadı: ' + e.message };
     }
     render();
   }
