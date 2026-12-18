@@ -65,7 +65,12 @@
   }
   function toDateParts(v) {
     if (isDateSerial(v)) return serialToParts(v);
-    const m = String(v == null ? '' : v).trim().match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
+    if (v instanceof Date && !isNaN(v)) return { d: v.getDate(), m: v.getMonth() + 1, y: v.getFullYear() };
+    // Saat kısmını at: "01.04.2027 00:00:00", "2027-04-01T00:00:00"
+    const t = String(v == null ? '' : v).trim().replace(/[ T]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?\s*(am|pm|z)?$/i, '');
+    const iso = t.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/);
+    if (iso) return { d: parseInt(iso[3], 10), m: parseInt(iso[2], 10), y: parseInt(iso[1], 10) };
+    const m = t.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
     if (!m) return null;
     let y = parseInt(m[3], 10);
     if (y < 100) y += 2000;
@@ -92,14 +97,27 @@
     m = t.match(/\d+/);
     return m ? { v: parseInt(m[0], 10) } : null;
   }
-  function headerCols(cells, row) {
+  // Başlıktaki tarih sütunları: önce tam eşleşme, sonra içinde from/begin/start (ya da to/end/till) geçen;
+  // satış / check-in / geçerlilik tarihleri en son tercih edilir.
+  const AVOID = /(sale|sell|satış|satis|booking|book|check ?in|checkin|created|insert|update|discount)/;
+  function findDateCol(cells, exactRe, fuzzyRe) {
+    let i = cells.findIndex((c) => exactRe.test(c));
+    if (i >= 0) return i;
+    const cand = cells.map((c, j) => ({ c, j })).filter((x) => x.c && x.c.length < 40 && fuzzyRe.test(x.c));
+    const pick = cand.find((x) => !AVOID.test(x.c) && !/valid/.test(x.c)) || cand.find((x) => !AVOID.test(x.c));
+    return pick ? pick.j : -1;
+  }
+  function headerCols(cellsIn, row) {
+    const cells = cellsIn.map((c) => c.replace(/[:*]+$/, '').replace(/_/g, ' ').trim());
     const exact = (re2) => cells.findIndex((c) => re2.test(c));
     let from = cells.indexOf('from');
-    if (from < 0) from = exact(RE_FROM);
+    if (from < 0) from = findDateCol(cells, RE_FROM, /(\bfrom\b|begin|start|başla|basla|\bilk\b)/);
     let till = cells.findIndex((c) => c === 'till' || c === 'to');
-    if (till < 0) till = exact(RE_TILL);
-    if (from < 0 || till < 0) return null;
-    const cols = { room: exact(RE_ROOM), from, till, meal: -1, occ: [], restr: {} };
+    if (till < 0) till = findDateCol(cells, RE_TILL, /(\btill\b|\bto\b|\bend\b|until|bitiş|bitis|\bson\b)/);
+    if (from < 0 || till < 0 || from === till) return null;
+    let room = exact(RE_ROOM);
+    if (room < 0) room = cells.findIndex((c) => /(room|oda)/.test(c) && !/(id|code|kod|count|qty|adet|number|no)$/.test(c) && c.length < 30);
+    const cols = { room, from, till, meal: -1, occ: [], restr: {} };
     cells.forEach((c, i) => {
       if (i === cols.room || i === from || i === till || !c) return;
       if (/^(meal|board|pansiyon|meal plan)$/.test(c)) { cols.meal = i; return; }
@@ -209,8 +227,28 @@
   JQR.parseSheet = function (rows) {
     const t = JQR.parseTableSheet(rows);
     if (t && t.blocks.length) return t;
-    return JQR.parseRateSheet(rows);
+    try {
+      return JQR.parseRateSheet(rows);
+    } catch (e) {
+      throw new Error(e.message + '\n' + tableDiag(rows));
+    }
   };
+  // Okunamayan sayfa için ipucu: ilk satırlar ve tanınan başlık sütunları
+  function tableDiag(rows) {
+    const norm = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().toLowerCase();
+    for (let r = 0; r < Math.min(rows.length, 40); r++) {
+      const cells = (rows[r] || []).map(norm);
+      const h = headerCols(cells, rows[r] || []);
+      if (h) {
+        const nm = (i) => (i >= 0 ? '"' + String(rows[r][i]).trim() + '"' : 'YOK');
+        const sample = (rows[r + 1] || []);
+        return 'Tablo başlığı satır ' + (r + 1) + ': oda=' + nm(h.room) + ', başlangıç=' + nm(h.from) + ', bitiş=' + nm(h.till) +
+          ', fiyat sütunu=' + h.occ.length + '. Alttaki satırda tarih: "' + (sample[h.from] == null ? '' : sample[h.from]) + '"';
+      }
+    }
+    const first = rows.slice(0, 12).map((r) => (r || []).filter((c) => c != null && String(c).trim()).slice(0, 8).map((c) => String(c).slice(0, 18)).join(' | ')).filter(Boolean).slice(0, 4);
+    return 'Tablo başlığı (Oda / Başlangıç / Bitiş) bulunamadı. İlk satırlar:\n' + first.join('\n');
+  }
 
   // rows: [[...]] (0 tabanlı)
   // Dönüş: { version, mealPlan, periods:[{col,start,end}], blocks:[{name, hasSingle, rows:[{label,a,k,ranges,v:[]}]}] }
