@@ -1,10 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Juniper Fiyat Botu",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "Tolunay Turan",
-  "description": "Excel'deki kontrat fiyatlarını Juniper Extranet 'Quick Rates Upload' penceresine işler. Made by Tolunay Turan.",
-  "permissions": ["storage"],
+  "description": "Excel'deki kontrat fiyatlarını, Release ve Min Stay değerlerini Juniper Extranet'e işler. Made by Tolunay Turan.",
+  "permissions": [
+    "storage"
+  ],
   "content_scripts": [
     {
       "matches": [
@@ -14,7 +16,11 @@
       ],
       "all_frames": true,
       "run_at": "document_idle",
-      "js": ["xlsx.js", "mapper.js", "content.js"]
+      "js": [
+        "xlsx.js",
+        "mapper.js",
+        "content.js"
+      ]
     },
     {
       "matches": [
@@ -25,7 +31,42 @@
       "all_frames": true,
       "run_at": "document_idle",
       "world": "MAIN",
-      "js": ["page.js"]
+      "js": [
+        "page.js"
+      ]
+    },
+    {
+      "matches": [
+        "*://*/extranet/alojamiento/*",
+        "*://*/Extranet/alojamiento/*",
+        "*://*/Extranet/Alojamiento/*"
+      ],
+      "exclude_matches": [
+        "*://*/*tarifaLibre.aspx*"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle",
+      "js": [
+        "xlsx.js",
+        "mapper.js",
+        "restr.js"
+      ]
+    },
+    {
+      "matches": [
+        "*://*/extranet/alojamiento/*",
+        "*://*/Extranet/alojamiento/*",
+        "*://*/Extranet/Alojamiento/*"
+      ],
+      "exclude_matches": [
+        "*://*/*tarifaLibre.aspx*"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle",
+      "world": "MAIN",
+      "js": [
+        "restr_page.js"
+      ]
     }
   ]
 }

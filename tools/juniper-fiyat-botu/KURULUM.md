@@ -28,6 +28,19 @@ Güncelleme gelirse: klasördeki dosyaları yenileriyle değiştirip `chrome://e
 7. Kontrol edin → **Save changes** → ana sayfada **Confirm**.
 8. Sonraki dönem için Quick Rates Upload'u tekrar açıp 6. adımdan devam edin.
 
+## Release ve Min Stay
+Takvim sayfasının (Accommodation search) sağ altında **Release / Min Stay** paneli çıkar.
+Excel'deki "Release" ve "Min Stay" satırları okunur. Değeri aynı olan art arda dönemler tek tarih aralığında birleştirilir.
+Örneğin Release 5-5-5-10-10… ise iki satır çıkar.
+
+1. Excel'i seçin (fiyat panelinde seçtiyseniz burada da görünür) ve **Yıl**'ı kontrol edin.
+2. Takvimde kontratın **ilk günündeki** "Release/cut-off" hücresine tıklayın.
+   Av. allotment'ı boş olan günlerde pencere açılmaz.
+3. Panelde ilk satırın **Doldur** düğmesine basın. Bot başlangıç/bitiş tarihini, tüm günleri, tüm odaları ve gece sayısını yazar.
+4. Kontrol edin ve **Add and close**'a basın. Diğer satırlar için 2–4'ü tekrarlayın. En sonda **Confirm**'e basın.
+5. Min Stay / Max Stay değerleri listede görünür ama şimdilik elle girilir:
+   Restrictions → All → Minimum stay restriction → From/To → Add → Add and close.
+
 ## Excel'den Juniper'e hesaplama
 Bot her dönemin **toplam oda fiyatlarını** okur (dönemin ilk sütunu) ve Juniper'e yazılacak farkları kendisi hesaplar.
 Excel'de fark sütunu olması gerekmez.

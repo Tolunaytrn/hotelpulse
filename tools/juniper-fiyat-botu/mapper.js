@@ -10,7 +10,7 @@
 // X = çocuğun yaş aralığı (A, B, ...), Juniper'in kontrat yaş aralıklarına göre bulunur.
 (function () {
   const JQR = (window.JQR = window.JQR || {});
-  JQR.PARSER_VERSION = 2;
+  JQR.PARSER_VERSION = 3;
 
   // ---------- Excel tablosu ----------
   const isDateSerial = (v) => typeof v === 'number' && v > 30000 && v < 80000;
@@ -74,6 +74,7 @@
     let mealPlan = String((rows[hdr] || [])[0] || '').trim();
 
     const blocks = [];
+    const restr = { release: null, minStay: null, maxStay: null };
     let cur = null;
     for (let r = hdr + 2; r < rows.length; r++) {
       const row = rows[r] || [];
@@ -83,6 +84,11 @@
       const num = (c) => (typeof row[c] === 'number' ? Math.round(row[c] * 100) / 100 : null);
       const vals = periods.map((p) => num(p.col));
       const hasNums = vals.some((v) => v !== null);
+      const rk = restrKind(label);
+      if (rk) {
+        if (hasNums && !restr[rk]) restr[rk] = vals.map((v) => (v === null ? null : Math.round(v)));
+        continue;
+      }
       const occ = JQR.parseOcc(label);
       if (occ && hasNums) {
         if (!cur) continue;
@@ -102,7 +108,40 @@
     }
     const good = blocks.filter((b) => b.rows.length);
     good.forEach((b) => { b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0); });
-    return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good };
+    return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good, restr };
+  };
+
+  // "Release", "Release days" → release; "Minimum Stay", "Min. Stay" → minStay; "Max. Stay" → maxStay.
+  // "max: 3 Adult" gibi doluluk notları eşleşmez.
+  function restrKind(label) {
+    const l = label.toLowerCase();
+    if (/^release\b/.test(l)) return 'release';
+    if (/^min(imum)?\.?\s*(stay|night|konaklama|gece)/.test(l)) return 'minStay';
+    if (/^max(imum)?\.?\s*(stay|night|konaklama|gece)/.test(l)) return 'maxStay';
+    return null;
+  }
+  JQR.restrKind = restrKind;
+
+  // Aynı değerli, tarihleri bitişik ardışık dönemleri tek aralıkta birleştirir.
+  // Dönüş: [{ start, end, value, periods:[i,...] }]
+  JQR.restrGroups = function (sheet, key) {
+    const vals = sheet.restr && sheet.restr[key];
+    if (!vals) return [];
+    const toDate = (p) => Date.UTC(p.y, p.m - 1, p.d);
+    const out = [];
+    sheet.periods.forEach((p, i) => {
+      const v = vals[i];
+      if (v === null || v === undefined) return;
+      const last = out[out.length - 1];
+      const contiguous = last && toDate(p.start) - toDate(last.end) <= 86400000 && last.periods[last.periods.length - 1] === i - 1;
+      if (last && last.value === v && contiguous) {
+        last.end = p.end;
+        last.periods.push(i);
+      } else {
+        out.push({ start: p.start, end: p.end, value: v, periods: [i] });
+      }
+    });
+    return out;
   };
 
   JQR.formatDate = function (parts, yearOverride) {
