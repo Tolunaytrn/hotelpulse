@@ -50,7 +50,7 @@
   const bandText = bands.map((b) => b.band + ': ' + b.from + '-' + b.to).join(', ');
 
   // ---------- Kayıtlı durum ----------
-  let state = { plan: null, settings: { year: '', dec: ',' }, filled: {}, overrides: {}, ui: { open: true } };
+  let state = { plan: null, settings: { year: '', dec: ',' }, filled: {}, overrides: {}, restrDone: {}, ui: { open: true } };
   const store = chrome.storage.local;
   function save(keys) {
     const o = {};
@@ -274,6 +274,8 @@
         tbl)
     );
 
+    renderRestr(bd, parsed);
+
     bd.append(
       el('div', { class: 'muted legend' }, 'Kutu renkleri:',
         el('span', { style: 'background:#2e7d32' }), 'Excel\'den yazıldı',
@@ -284,6 +286,109 @@
         'Sonraki dönem için Quick Rates Upload\'u tekrar açın; bot sıradaki dönemi seçili getirir.'),
       el('div', { class: 'credit' }, 'Made by Tolunay Turan')
     );
+  }
+
+  // ---------- Release / Min Stay ----------
+  const RKINDS = [
+    { key: 'release', title: 'Release' },
+    { key: 'minStay', title: 'Min Stay' },
+    { key: 'maxStay', title: 'Max Stay' },
+  ];
+  let restrMessage = null;
+  let restrBusy = false;
+
+  function contractStart() {
+    const v = (document.getElementById('_ctl0_data_holder_multiFechas1_minFecha') || {}).value || '';
+    const m = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? +m[3] + '/' + +m[2] + '/' + m[1] : '';
+  }
+  function restrDone() {
+    return state.restrDone[planKey()] || [];
+  }
+
+  function renderRestr(bd, parsed) {
+    const y = state.settings.year;
+    const done = restrDone();
+    const lists = RKINDS.map((k) => ({ k, groups: JQR.restrGroups(parsed, k.key) })).filter((x) => x.groups.length);
+    const tbl = el('table');
+    lists.forEach(({ k, groups }) => {
+      groups.forEach((g, i) => {
+        const tag = k.key + ':' + i;
+        const ini = JQR.formatDate(g.start, y);
+        const fin = JQR.formatDate(g.end, y);
+        tbl.append(el('tr', {},
+          el('td', { style: 'width:auto' }, (done.includes(tag) ? '✓ ' : '') + k.title + ' ',
+            el('div', { class: 'tag' }, ini + ' – ' + fin)),
+          el('td', { style: 'width:44px;text-align:center;font-weight:700' }, String(g.value)),
+          el('td', { style: 'width:70px;text-align:right' },
+            el('button', { class: 'btn', disabled: restrBusy, on: { click: () => restrFill(k, tag, ini, fin, g.value) } }, 'Doldur'))));
+      });
+    });
+    const body = lists.length
+      ? [
+          el('div', { class: 'muted' },
+            '"Doldur"a basınca bot takvimde kontratın ilk gününe tıklayıp pencereyi açar ve doldurur. ' +
+            'Açılan pencerede kontrol edip "Add and close"a basın; bu pencereye geri dönersiniz. En sonda ana sayfada Confirm.'),
+          tbl,
+          restrMessage ? el('div', { class: 'msg ' + restrMessage.type }, restrMessage.text) : null,
+          done.length ? el('div', { class: 'row' },
+            el('button', { class: 'btn sec', on: { click: () => { delete state.restrDone[planKey()]; save(['restrDone']); restrMessage = null; render(); } } }, '✓ işaretlerini kaldır')) : null,
+        ]
+      : [el('div', { class: 'muted' }, 'Excel\'de "Release" / "Min Stay" satırı bulunamadı.')];
+    bd.append(el('details', { open: lists.length ? true : false },
+      el('summary', {}, '4. Release / Min Stay' + (lists.length ? ' (' + done.length + ' / ' + lists.reduce((n, x) => n + x.groups.length, 0) + ')' : '')),
+      body));
+  }
+
+  function callTop(kind, args) {
+    return new Promise((resolve) => {
+      const id = Math.random().toString(36).slice(2);
+      const onMsg = (ev) => {
+        if (!ev.data || ev.data.__jqr !== 'restr-res' || ev.data.id !== id) return;
+        window.removeEventListener('message', onMsg);
+        clearTimeout(timer);
+        resolve(ev.data);
+      };
+      const timer = setTimeout(() => {
+        window.removeEventListener('message', onMsg);
+        resolve({ ok: false, error: 'Takvim sayfası yanıt vermedi. Sayfayı (F5) yenileyip tekrar deneyin.' });
+      }, 25000);
+      window.addEventListener('message', onMsg);
+      window.parent.postMessage({ __jqr: 'restr-req', id, kind, args }, location.origin);
+    });
+  }
+
+  async function restrFill(k, tag, ini, fin, value) {
+    if (restrBusy) return;
+    const start = contractStart();
+    restrBusy = true;
+    restrMessage = { type: 'warn', text: k.title + ' penceresi açılıyor…' };
+    render();
+    const r = await callTop(k.key, { ini, fin, value, open: start });
+    restrBusy = false;
+    if (!r.ok) {
+      restrMessage = { type: 'err', text: r.error };
+    } else {
+      const rb = r.readback || {};
+      let text = k.title + ' ' + value + ' gece, ' + ini + ' – ' + fin + ', tüm odalar yazıldı' +
+        (r.opened ? ' (pencere ' + r.opened + ' hücresinden açıldı)' : '') + '.\n' +
+        'Açılan pencerede kontrol edip "Add and close"a basın.';
+      let bad = false;
+      if (k.key === 'release') {
+        bad = rb.ini !== ini || rb.fin !== fin || String(rb.value) !== String(value);
+        if (bad) text += '\n\nPencerede görünen: ' + rb.ini + ' – ' + rb.fin + ', ' + rb.value + '. Farklıysa elle düzeltin.';
+      } else {
+        bad = String(rb.value) !== String(value);
+        if (bad) text += '\n\nPencerede görünen değer: ' + rb.value + '. Farklıysa elle düzeltin.';
+      }
+      if (r.warn && r.warn.length) text += '\n\n' + r.warn.join('\n');
+      restrMessage = { type: bad || (r.warn && r.warn.length) ? 'warn' : 'ok', text };
+      const list = restrDone().filter((x) => x !== tag);
+      list.push(tag);
+      state.restrDone[planKey()] = list;
+      await save(['restrDone']);
+    }
+    render();
   }
 
   function renderMessage(bd) {
@@ -449,12 +554,13 @@
   }
 
   // ---------- Başlat ----------
-  store.get(['jqr_plan', 'jqr_settings', 'jqr_filled', 'jqr_overrides', 'jqr_ui']).then((s) => {
+  store.get(['jqr_plan', 'jqr_settings', 'jqr_filled', 'jqr_overrides', 'jqr_restrDone', 'jqr_ui']).then((s) => {
     if (s.jqr_plan && s.jqr_plan.sheets.every((x) => x.parsed && x.parsed.version === JQR.PARSER_VERSION)) state.plan = s.jqr_plan;
     else if (s.jqr_plan) message = { type: 'warn', text: 'Bot güncellendi. Excel dosyasını bir kez daha seçin.' };
     if (s.jqr_settings) state.settings = Object.assign(state.settings, s.jqr_settings);
     if (s.jqr_filled) state.filled = s.jqr_filled;
     if (s.jqr_overrides) state.overrides = s.jqr_overrides;
+    if (s.jqr_restrDone) state.restrDone = s.jqr_restrDone;
     if (s.jqr_ui) state.ui = Object.assign(state.ui, s.jqr_ui, { period: null });
     render();
   });

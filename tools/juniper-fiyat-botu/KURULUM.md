@@ -29,17 +29,17 @@ Güncelleme gelirse: klasördeki dosyaları yenileriyle değiştirip `chrome://e
 8. Sonraki dönem için Quick Rates Upload'u tekrar açıp 6. adımdan devam edin.
 
 ## Release ve Min Stay
-Takvim sayfasının (Accommodation search) sağ altında **Release / Min Stay** paneli çıkar.
-Excel'deki "Release" ve "Min Stay" satırları okunur. Değeri aynı olan art arda dönemler tek tarih aralığında birleştirilir.
-Örneğin Release 5-5-5-10-10… ise iki satır çıkar.
+Fiyat panelinin altındaki **4. Release / Min Stay** bölümündedir.
+Bot Excel'deki "Release" ve "Min Stay" (varsa "Max Stay") satırlarını okur.
+Değeri aynı olan art arda dönemleri tek tarih aralığında birleştirir; örneğin Release 5-5-5-10-10… ise iki satır çıkar.
 
-1. Excel'i seçin (fiyat panelinde seçtiyseniz burada da görünür) ve **Yıl**'ı kontrol edin.
-2. Takvimde kontratın **ilk günündeki** "Release/cut-off" hücresine tıklayın.
-   Av. allotment'ı boş olan günlerde pencere açılmaz.
-3. Panelde ilk satırın **Doldur** düğmesine basın. Bot başlangıç/bitiş tarihini, tüm günleri, tüm odaları ve gece sayısını yazar.
-4. Kontrol edin ve **Add and close**'a basın. Diğer satırlar için 2–4'ü tekrarlayın. En sonda **Confirm**'e basın.
-5. Min Stay / Max Stay değerleri listede görünür ama şimdilik elle girilir:
-   Restrictions → All → Minimum stay restriction → From/To → Add → Add and close.
+1. Quick Rates Upload penceresi açıkken satırdaki **Doldur**'a basın.
+2. Bot takvimde kontratın ilk gününe tıklayıp Release ya da Restrictions penceresini açar. Ardından tarih aralığını, tüm günleri, tüm odaları (All) ve gece sayısını yazar. Min Stay için "Minimum stay restriction" seçilir.
+3. Açılan pencerede kontrol edip **Add and close**'a basın. Fiyat penceresine geri dönersiniz.
+4. Sıradaki satır için tekrarlayın. En sonda ana sayfada **Confirm**'e basın.
+
+Pencere açılmazsa, örneğin kontratın ilk gününde allotment yoksa ya da o ay takvimde görünmüyorsa, bot bunu yazar.
+O zaman takvimde allotment olan bir güne kendiniz tıklayıp pencereyi açın ve **Doldur**'a tekrar basın. Açık pencere varsa bot onu kullanır.
 
 ## Excel'den Juniper'e hesaplama
 Bot her dönemin **toplam oda fiyatlarını** okur (dönemin ilk sütunu) ve Juniper'e yazılacak farkları kendisi hesaplar.
