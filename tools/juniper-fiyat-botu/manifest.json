@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Juniper Fiyat Botu",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Excel'deki kontrat fiyatlarını Juniper Extranet 'Quick Rates Upload' penceresine işler.",
   "permissions": ["storage"],
   "content_scripts": [

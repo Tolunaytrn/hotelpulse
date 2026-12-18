@@ -159,6 +159,28 @@
       usedSlot.add(slot);
       result[rooms[p.ri].id] = { block: p.bi, score: p.score };
     }
+
+    // 2. tur: hâlâ boş kalan Juniper odaları, adındaki kelimelerin çoğunu içeren Excel
+    // bloğunu (başka bir odayla paylaşsa da) alır. Ör. "ANEX BUILDING FAMILY ROOM" →
+    // "ASKA RIVER SIDE ANEX BUILDING FAMILY ROOM".
+    rooms.forEach((room) => {
+      if (result[room.id].block !== null) return;
+      const tk = JQR.tokens(room.name);
+      const single = tk.includes('SINGLE');
+      const rt = clean(tk.filter((t) => t !== 'SINGLE'));
+      if (!rt.length) return;
+      let best = null;
+      blocks.forEach((blk, bi) => {
+        if (single && !blk.rows.S) return;
+        const B = new Set(bClean[bi]);
+        const cover = rt.filter((t) => B.has(t)).length / rt.length;
+        const score = jaccard(rt, bClean[bi]);
+        if (cover >= 0.6 && (!best || cover > best.cover || (cover === best.cover && score > best.score))) {
+          best = { bi, cover, score };
+        }
+      });
+      if (best) result[room.id] = { block: best.bi, score: best.score, shared: true };
+    });
     return result;
   };
 

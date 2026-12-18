@@ -142,8 +142,8 @@
       if (o === NONE) out[r.id] = { block: null, manual: true };
       else if (o != null) {
         const bi = blocks.findIndex((b) => b.name === o);
-        out[r.id] = bi >= 0 ? { block: bi, manual: true } : { block: auto[r.id].block, manual: false };
-      } else out[r.id] = { block: auto[r.id].block, manual: false };
+        out[r.id] = bi >= 0 ? { block: bi, manual: true } : { block: auto[r.id].block, manual: false, shared: !!auto[r.id].shared };
+      } else out[r.id] = { block: auto[r.id].block, manual: false, shared: !!auto[r.id].shared };
     });
     return out;
   }
@@ -257,7 +257,7 @@
       el('option', { value: '', selected: m.block === null }, '— boş bırak —'),
       parsed.blocks.map((b, bi) => el('option', { value: bi, selected: m.block === bi }, b.name)));
       tbl.append(el('tr', {},
-        el('td', {}, r.name, el('div', { class: 'tag' }, m.manual ? 'elle seçildi' : m.block === null ? 'karşılık bulunamadı' : 'otomatik')),
+        el('td', {}, r.name, el('div', { class: 'tag' }, m.manual ? 'elle seçildi' : m.block === null ? 'karşılık bulunamadı' : m.shared ? 'otomatik — başka odayla aynı Excel bloğu, kontrol edin' : 'otomatik')),
         el('td', {}, sel)));
     });
     bd.append(
