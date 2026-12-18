@@ -191,6 +191,7 @@
     log('  ' + info);
     if (r.written === 0) fail('Hiç fiyat yazılmadı. Oda eşleştirmesini Quick Rates panelinden kontrol edin.');
     step.rooms = r.roomIds || [];
+    state.roomNames = Object.assign(state.roomNames || {}, r.roomNames || {});
     log('  Tarih: ' + r.ini + ' – ' + r.fin + (r.fallback ? ' (yedek yolla yazıldı)' : ''));
 
     if (isFirst && state.aopt.check) {
@@ -273,22 +274,37 @@
     const covered = new Set();
     sh.periods.forEach((per, i) => {
       const days = [];
+      const byRoom = {};
+      let checked = 0;
       daysOf(withYear(per.start), withYear(per.end)).forEach((p) => {
         covered.add(p.d + '/' + p.m + '/' + p.y);
-        let seen = false;
-        let empty = false;
+        let seen = 0;
+        let filled = 0;
+        const emptyRooms = [];
         shown.forEach((r) => {
           const c = cell(r, p);
           if (!c) return;
-          seen = true;
-          if (!c.textContent.trim()) empty = true;
+          // Allotment'ı olmayan günde Juniper fiyat göstermeyebilir: o oda-günü sayma.
+          const cd = document.getElementById('cd_' + r + '_' + p.d + '_' + p.m + '_' + p.y);
+          if (cd && !cd.textContent.trim()) return;
+          seen++;
+          if (c.textContent.trim()) filled++;
+          else emptyRooms.push(r);
         });
-        if (!seen) unchecked++;
-        else if (empty) days.push(p.d + '/' + p.m);
+        if (!seen) { unchecked++; return; }
+        checked++;
+        if (filled === 0) days.push(p.d + '/' + p.m);
+        else emptyRooms.forEach((r) => { (byRoom[r] = byRoom[r] || []).push(p.d + '/' + p.m); });
       });
-      if (days.length) {
+      if (days.length || Object.keys(byRoom).length) {
         const y = state.settings.year;
-        missing.push({ period: i, days, label: 'Dönem ' + (i + 1) + ' (' + JQR.formatDate(per.start, y) + ' – ' + JQR.formatDate(per.end, y) + ')' });
+        const names = state.roomNames || {};
+        const roomList = Object.entries(byRoom).map(([r, ds]) => (names[r] || 'Oda ' + r) + ' (' + ds.length + ' gün: ' + ds.slice(0, 3).join(', ') + (ds.length > 3 ? '…' : '') + ')');
+        const parts = [];
+        if (days.length) parts.push('tüm odalar boş: ' + days.length + ' gün (' + days.slice(0, 3).join(', ') + (days.length > 3 ? '…' : '') + ')');
+        parts.push(...roomList);
+        missing.push({ period: i, days, whole: days.length === checked, detail: parts.join('; '),
+          label: 'Dönem ' + (i + 1) + ' (' + JQR.formatDate(per.start, y) + ' – ' + JQR.formatDate(per.end, y) + ')' });
       }
     });
     // Kontrat içinde Excel'de karşılığı olmayan günler (sadece bilgi)
@@ -352,18 +368,19 @@
         }
         await save(['arun']);
       }
-      // Takvimden fiyat kontrolü: boş kalan günler varsa o dönemleri tekrar gir (en fazla 2 kez).
+      // Takvimden fiyat kontrolü: tamamen boş kalan dönem varsa onu bir kez tekrar gir.
       let report = null;
       for (;;) {
         if (!run0.steps.some((x) => x.type === 'price' && x.rooms && x.rooms.length)) break;
         log('• Takvimde fiyat kontrolü');
         report = await verifyPrices(run0);
         if (!report.missing.length) { log('  ✓ tüm günlerde fiyat var' + (report.unchecked ? ' (' + report.unchecked + ' gün takvimde görünmediği için kontrol edilemedi)' : '')); break; }
-        report.missing.forEach((m) => log('  ✖ ' + m.label + ': ' + m.days.length + ' gün boş (' + m.days.slice(0, 4).join(', ') + (m.days.length > 4 ? '…' : '') + ')'));
-        if ((run0.retry || 0) >= 2) break;
-        run0.retry = (run0.retry || 0) + 1;
-        log('  Boş dönemler tekrar giriliyor (' + run0.retry + '. deneme)…');
-        report.missing.forEach((m) => run0.steps.push({ type: 'price', period: m.period, label: 'Tekrar ' + m.label }));
+        report.missing.forEach((m) => log('  ✖ ' + m.label + ': ' + m.detail));
+        const redo = report.missing;
+        if ((run0.retry || 0) >= 1) break;
+        run0.retry = 1;
+        log('  Eksik ' + redo.length + ' dönem bir kez tekrar giriliyor (bir daha denenmez)…');
+        redo.forEach((m) => run0.steps.push({ type: 'price', period: m.period, label: 'Tekrar ' + m.label }));
         run0.steps.push({ type: 'confirm', label: 'Confirm' });
         await save(['arun']);
         while (run0.idx < run0.steps.length) {
@@ -380,8 +397,8 @@
       run0.status = 'done';
       if (report && report.missing.length) {
         log('■ Bitti, ama bazı günler hâlâ boş.');
-        message = { type: 'err', text: 'Her şey girildi ve onaylandı, ancak takvimde şu günler hâlâ fiyatsız:\n' +
-          report.missing.map((m) => '• ' + m.label + ': ' + m.days.join(', ')).join('\n') +
+        message = { type: 'err', text: 'Her şey girildi ve onaylandı, ancak takvimde şu yerler hâlâ fiyatsız (bir kez tekrar denendi):\n' +
+          report.missing.map((m) => '• ' + m.label + ': ' + m.detail).join('\n') +
           '\n\nBu dönemleri Quick Rates penceresinden elle kontrol edin.' };
       } else {
         log('■ Hepsi bitti, onaylandı ve takvimden kontrol edildi.');
