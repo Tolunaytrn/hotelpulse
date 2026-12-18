@@ -4,13 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Juniper Botu — Lisans Paneli</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.5 Segoe UI, Tahoma, Arial, sans-serif; color: #1d2433; background: #eef1f6; }
   header { background: #15428B; color: #fff; padding: 12px 18px; display: flex; align-items: center; gap: 12px; }
   header h1 { font-size: 16px; margin: 0; flex: 1; }
-  header .by { font-size: 11px; opacity: .8; font-weight: 400; }
+  header .by { font-size: 11px; opacity: .85; font-weight: 400; }
   .wrap { max-width: 1100px; margin: 18px auto; padding: 0 14px; }
   .card { background: #fff; border: 1px solid #c9d2e0; border-radius: 10px; padding: 18px; box-shadow: 0 4px 16px rgba(0,0,0,.06); }
   label { font-weight: 600; font-size: 12px; display: block; margin-bottom: 4px; }
@@ -45,7 +44,7 @@
 <body>
 <header>
   <h1>Juniper Fiyat Botu — Lisans Paneli<div class="by">Made by Tolunay Turan</div></h1>
-  <span id="whoami" class="by"></span>
+  <button id="chpw" class="btn sec sm hidden" onclick="changePw()">Parola değiştir</button>
   <button id="logout" class="btn sec sm hidden" onclick="doLogout()">Çıkış</button>
 </header>
 
@@ -54,16 +53,12 @@
   <div id="loginCard" class="card" style="max-width:400px;margin:40px auto;">
     <h2 style="margin-top:0;font-size:16px;">Yönetici Girişi</h2>
     <div id="loginMsg"></div>
-    <div style="margin-bottom:10px;">
-      <label>E-posta</label>
-      <input id="email" type="email" placeholder="yonetici@firma.com" autocomplete="username">
-    </div>
     <div style="margin-bottom:14px;">
-      <label>Parola</label>
+      <label>Panel parolası</label>
       <input id="pass" type="password" placeholder="••••••••" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
     </div>
     <button class="btn" style="width:100%" onclick="doLogin()">Giriş yap</button>
-    <p class="muted" style="margin-top:12px;">HotelPulse yönetici hesabınızla giriş yapın. Sadece yönetici (admin) erişebilir.</p>
+    <p class="muted" style="margin-top:12px;">Bu panel HotelPulse'tan bağımsızdır; yalnızca bu parola ile açılır. İlk giriş sonrası parolayı değiştirin.</p>
   </div>
 
   <!-- PANEL -->
@@ -94,9 +89,9 @@
 </div>
 
 <script>
-const SB_URL = "https://zyzdbnaekyovbtsoqtcy.supabase.co";
-const SB_KEY = "sb_publishable_RrBkqzxYrjOvehfn8mdk-w_GYIzraUC";
-const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+const SB = "https://zyzdbnaekyovbtsoqtcy.supabase.co";
+const KEY = "sb_publishable_RrBkqzxYrjOvehfn8mdk-w_GYIzraUC";
+let PW = sessionStorage.getItem('jqr_admin_pw') || '';
 
 const TABS = [
   { k: 'pending', t: 'Bekleyenler' },
@@ -116,23 +111,35 @@ function statusOf(r) {
 }
 function msg(el, text, type) { document.getElementById(el).innerHTML = text ? '<div class="msg ' + (type || 'ok') + '">' + esc(text) + '</div>' : ''; }
 
+async function rpc(fn, args) {
+  const r = await fetch(SB + '/rest/v1/rpc/' + fn, {
+    method: 'POST',
+    headers: { 'apikey': KEY, 'Authorization': 'Bearer ' + KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args || {}),
+  });
+  const txt = await r.text();
+  if (!r.ok) { const e = new Error(txt || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+  return txt ? JSON.parse(txt) : null;
+}
+
 async function doLogin() {
   msg('loginMsg', '');
-  const email = document.getElementById('email').value.trim();
-  const pass = document.getElementById('pass').value;
-  const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
-  if (error) { msg('loginMsg', 'Giriş başarısız: ' + error.message, 'err'); return; }
-  const role = data && data.user && data.user.app_metadata ? data.user.app_metadata.role : null;
-  if (role !== 'admin') { await sb.auth.signOut(); msg('loginMsg', 'Bu hesap yönetici değil.', 'err'); return; }
-  boot(data.user);
+  const pw = document.getElementById('pass').value;
+  if (!pw) return;
+  try {
+    const res = await rpc('ext_admin_login', { p_pw: pw });
+    if (!res || !res.ok) { msg('loginMsg', 'Parola yanlış.', 'err'); return; }
+    PW = pw; sessionStorage.setItem('jqr_admin_pw', pw);
+    boot();
+  } catch (e) { msg('loginMsg', 'Bağlantı hatası: ' + e.message, 'err'); }
 }
-async function doLogout() { await sb.auth.signOut(); location.reload(); }
+function doLogout() { sessionStorage.removeItem('jqr_admin_pw'); PW = ''; location.reload(); }
 
-function boot(user) {
+function boot() {
   document.getElementById('loginCard').classList.add('hidden');
   document.getElementById('panel').classList.remove('hidden');
   document.getElementById('logout').classList.remove('hidden');
-  document.getElementById('whoami').textContent = user.email;
+  document.getElementById('chpw').classList.remove('hidden');
   renderTabs();
   load();
 }
@@ -143,7 +150,7 @@ function renderTabs() {
   TABS.forEach((t) => {
     const b = document.createElement('div');
     b.className = 'tab' + (t.k === curTab ? ' on' : '');
-    const n = rows.filter((r) => t.k === 'all' ? true : statusOf(r) === t.k || (t.k === 'active' && statusOf(r) === 'expired')).length;
+    const n = rows.filter((r) => t.k === 'all' ? true : (t.k === 'active' ? (statusOf(r) === 'active' || statusOf(r) === 'expired') : statusOf(r) === t.k)).length;
     b.textContent = t.t + (n ? ' (' + n + ')' : '');
     b.onclick = () => { curTab = t.k; renderTabs(); renderRows(); };
     el.appendChild(b);
@@ -151,12 +158,15 @@ function renderTabs() {
 }
 
 async function load() {
-  const { data, error } = await sb.from('ext_licenses').select('*').order('last_seen', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false });
-  if (error) { msg('panelMsg', 'Liste alınamadı: ' + error.message, 'err'); return; }
-  msg('panelMsg', '');
-  rows = data || [];
-  renderTabs();
-  renderRows();
+  try {
+    rows = await rpc('ext_admin_list', { p_pw: PW }) || [];
+    msg('panelMsg', '');
+    renderTabs();
+    renderRows();
+  } catch (e) {
+    if (e.status === 400 || e.status === 403) { doLogout(); return; }
+    msg('panelMsg', 'Liste alınamadı: ' + e.message, 'err');
+  }
 }
 
 function renderRows() {
@@ -183,9 +193,9 @@ function renderRows() {
       '<td></td>';
     const act = tr.lastElementChild;
     const mk = (txt, cls, fn) => { const b = document.createElement('button'); b.className = 'btn sm ' + cls; b.textContent = txt; b.onclick = fn; b.style.marginRight = '5px'; b.style.marginBottom = '4px'; return b; };
-    if (s !== 'active') act.appendChild(mk('Onayla', 'green', () => setStatus(r, 'active')));
-    if (s !== 'banned') act.appendChild(mk('Banla', 'red', () => setStatus(r, 'banned')));
-    if (s !== 'pending') act.appendChild(mk('Beklet', 'sec', () => setStatus(r, 'pending')));
+    if (s !== 'active') act.appendChild(mk('Onayla', 'green', () => act1('ext_admin_status', { p_id: r.id, p_status: 'active' })));
+    if (s !== 'banned') act.appendChild(mk('Banla', 'red', () => act1('ext_admin_status', { p_id: r.id, p_status: 'banned' })));
+    if (s !== 'pending') act.appendChild(mk('Beklet', 'sec', () => act1('ext_admin_status', { p_id: r.id, p_status: 'pending' })));
     act.appendChild(mk('Süre ver', 'sec', () => setExpiry(r)));
     act.appendChild(mk('Not', 'sec', () => setNote(r)));
     act.appendChild(mk('Sil', 'sec', () => del(r)));
@@ -193,10 +203,9 @@ function renderRows() {
   });
 }
 
-async function setStatus(r, status) {
-  const { error } = await sb.from('ext_licenses').update({ status }).eq('id', r.id);
-  if (error) return msg('panelMsg', 'Güncellenemedi: ' + error.message, 'err');
-  load();
+async function act1(fn, args) {
+  try { await rpc(fn, Object.assign({ p_pw: PW }, args)); load(); }
+  catch (e) { msg('panelMsg', 'İşlem başarısız: ' + e.message, 'err'); }
 }
 async function setExpiry(r) {
   const cur = r.expires_at ? new Date(r.expires_at).toISOString().slice(0, 10) : '';
@@ -204,29 +213,34 @@ async function setExpiry(r) {
   if (v === null) return;
   const iso = v.trim() ? new Date(v.trim() + 'T23:59:59').toISOString() : null;
   if (v.trim() && isNaN(new Date(iso).getTime())) return msg('panelMsg', 'Geçersiz tarih.', 'err');
-  const { error } = await sb.from('ext_licenses').update({ expires_at: iso }).eq('id', r.id);
-  if (error) return msg('panelMsg', 'Güncellenemedi: ' + error.message, 'err');
-  load();
+  act1('ext_admin_expires', { p_id: r.id, p_expires: iso });
 }
 async function setNote(r) {
   const v = prompt('Not:', r.note || '');
   if (v === null) return;
-  const { error } = await sb.from('ext_licenses').update({ note: v.trim() || null }).eq('id', r.id);
-  if (error) return msg('panelMsg', 'Güncellenemedi: ' + error.message, 'err');
-  load();
+  act1('ext_admin_note', { p_id: r.id, p_note: v });
 }
 async function del(r) {
   if (!confirm('"' + (r.label || r.machine_id) + '" kaydı silinsin mi? Bu cihaz tekrar izin isterse yeniden "Bekliyor" olarak düşer.')) return;
-  const { error } = await sb.from('ext_licenses').delete().eq('id', r.id);
-  if (error) return msg('panelMsg', 'Silinemedi: ' + error.message, 'err');
-  load();
+  act1('ext_admin_delete', { p_id: r.id });
+}
+async function changePw() {
+  const np = prompt('Yeni panel parolası (en az 6 karakter):', '');
+  if (np === null) return;
+  if (np.length < 6) return alert('Parola en az 6 karakter olmalı.');
+  try {
+    await rpc('ext_admin_setpw', { p_pw: PW, p_newpw: np });
+    PW = np; sessionStorage.setItem('jqr_admin_pw', np);
+    alert('Parola değiştirildi.');
+  } catch (e) { alert('Değiştirilemedi: ' + e.message); }
 }
 
-// Oturum zaten açıksa doğrudan panele geç
+// Parola zaten oturumda varsa doğrudan panele geç
 (async () => {
-  const { data } = await sb.auth.getSession();
-  const user = data && data.session && data.session.user;
-  if (user && (user.app_metadata || {}).role === 'admin') boot(user);
+  if (PW) {
+    try { const res = await rpc('ext_admin_login', { p_pw: PW }); if (res && res.ok) return boot(); } catch (e) { /* girişe düş */ }
+    sessionStorage.removeItem('jqr_admin_pw'); PW = '';
+  }
 })();
 setInterval(() => { if (!document.getElementById('panel').classList.contains('hidden')) load(); }, 20000);
 </script>
