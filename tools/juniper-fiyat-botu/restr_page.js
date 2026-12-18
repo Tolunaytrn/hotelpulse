@@ -283,6 +283,12 @@
       else if (kind === 'commit') res = { ok: true, ...(await commit(args)) };
       else if (kind === 'confirm') res = { ok: true, ...(await confirmAll()) };
       else if (kind === 'state') res = { ok: true, pending: pendingCount(), msg: msgInfo() };
+      else if (kind === 'reload') {
+        // Donan sayfayı yenile ("sayfadan ayrıl?" sorusu çıkmasın)
+        try { window.onbeforeunload = null; if (window.jQuery) window.jQuery(window).off('beforeunload'); } catch (e) { /* yok */ }
+        setTimeout(() => location.reload(), 300);
+        res = { ok: true };
+      }
       else if (kind === 'msgOk') res = { ok: true, msg: msgInfo(), pressed: msgPress(window, ['OK', 'Aceptar']) };
       else res = { ok: false, error: 'Bilinmeyen işlem: ' + kind };
     } catch (e) {

@@ -25,6 +25,9 @@ Takvim sayfasında (Accommodation search) sağ üstte **Juniper Otomatik Mod** p
    2. **Min Stay:** Restrictions penceresini açar, doldurur ve Add and close'a basar.
    3. **Release:** Release penceresini açar, doldurur ve Add and close'a basar.
    4. **Confirm:** her 3 işlemde bir ve en sonda Confirm'e basar. Sayıyı panelden değiştirebilirsiniz (0 = sadece en sonda).
+   - **Donarsa:** Juniper bir adımda yanıt vermezse bot sayfayı kendisi yeniler (F5). Takvim yüklenince bekleyen
+     işlemleri onaylar ve son Confirm'den sonraki adımları tekrar yaparak devam eder; sizin bir şey yapmanız gerekmez.
+     Aynı yerde art arda iki kez takılırsa durur ve sebebini yazar.
    5. **Kontrol:** en sonda takvimdeki fiyat hücrelerini gün gün kontrol eder.
       Boş kalan dönem varsa o dönemi tekrar girip onaylar (en fazla 2 deneme). Hâlâ boş gün kalırsa tarihleri listeler.
 4. **Durdur** ile istediğiniz an durdurabilirsiniz. Bir hata olursa bot durur ve nedenini yazar.

@@ -255,6 +255,25 @@
     await sleep(1500);
   }
 
+  // Donma sonrası sayfa yenilendi: takvim yüklenince bekleyenleri onayla ve devam et.
+  async function autoResume() {
+    const run0 = state.arun;
+    log('↻ Sayfa yenilendi, takvimin yüklenmesi bekleniyor…');
+    render();
+    const ok = await waitFor(async () => {
+      const st = await callMain('state', null, 5000);
+      return st.ok && document.querySelector('div[id^="ta_"]') && document.querySelector('#tarifasRapidas button');
+    }, 180000);
+    if (!ok) { run0.status = 'stopped'; log('✖ Takvim yüklenmedi. Sayfayı yenileyip "Kaldığı yerden devam"a basın.'); await save(['arun']); render(); return; }
+    await sleep(2000);
+    const st = await callMain('state', null, 5000);
+    if (st.ok && st.pending > 0) {
+      log('• Yenilemeden önce bekleyen ' + st.pending + ' işlem onaylanıyor');
+      try { await stepConfirm(); log('  ✓ tamam'); } catch (e) { log('  ✖ ' + (e && e.message ? e.message : e)); }
+    }
+    run(true);
+  }
+
   // ---------- Takvimden fiyat kontrolü ----------
   function daysOf(p0, p1) {
     const out = [];
@@ -370,6 +389,8 @@
         else if (step.type === 'confirm') await stepConfirm();
         log('  ✓ tamam');
         run0.idx++;
+        if (step.type === 'confirm') run0.safeIdx = run0.idx;
+        run0.fails = 0;
         // Her N işlemde bir Confirm: bekleyen liste büyüyünce Juniper çok yavaşlıyor.
         if (step.type === 'confirm') run0.since = 0;
         else run0.since = (run0.since || 0) + 1;
@@ -380,8 +401,10 @@
           await stepConfirm();
           log('  ✓ tamam');
           run0.since = 0;
+          run0.safeIdx = run0.idx;
         }
         await save(['arun']);
+        await sleep(800); // Juniper'e nefes aldır
       }
       // Takvimden fiyat kontrolü: tamamen boş kalan dönem varsa onu bir kez tekrar gir.
       let report = null;
@@ -406,6 +429,7 @@
           else await stepConfirm();
           log('  ✓ tamam');
           run0.idx++;
+          if (step.type === 'confirm') run0.safeIdx = run0.idx;
           await save(['arun']);
         }
       }
@@ -425,6 +449,25 @@
     } catch (e) {
       run0.status = 'stopped';
       let t = String(e && e.message ? e.message : e);
+      // Juniper donduysa / yanıt vermediyse: sayfayı yenile, son Confirm'den sonraki adımları tekrar yap.
+      // (Aynı adımları yeniden girmek zararsız: aynı değerler tekrar yazılır.)
+      if (t !== 'Durduruldu.' && !/context invalidated/i.test(t) && (run0.fails || 0) < 2 && (run0.reloads || 0) < 6) {
+        run0.fails = (run0.fails || 0) + 1;
+        run0.reloads = (run0.reloads || 0) + 1;
+        run0.idx = run0.safeIdx || 0;
+        run0.since = 0;
+        run0.status = 'reload';
+        run0.reloadAt = Date.now();
+        log('✖ ' + t);
+        log('↻ Sayfa yenileniyor; son Confirm\'den sonraki adımlar tekrar yapılacak (' + run0.reloads + '. yenileme)…');
+        await save(['arun']);
+        running = false;
+        render();
+        await sleep(1500);
+        const r = await callMain('reload', null, 5000);
+        if (!r.ok) location.reload();
+        return;
+      }
       if (/context invalidated/i.test(t)) t = 'Eklenti güncellendiği için bu sayfanın bağlantısı koptu. Sayfayı F5 ile yenileyin, sonra "Kaldığı yerden devam"a basın.';
       log('✖ ' + t);
       message = { type: t === 'Durduruldu.' ? 'warn' : 'err', text: t + '\n\nSorunu giderip "Kaldığı yerden devam"a basabilirsiniz. Onaylanmamış işlemler "Actions pending to confirm" listesinde durur.' };
@@ -672,6 +715,12 @@
     load(s);
     if (state.arun && state.arun.status === 'running') state.arun.status = 'stopped'; // sayfa yenilendi
     render();
+    if (state.arun && state.arun.status === 'reload' && state.arun.planKey === planKey() && Date.now() - (state.arun.reloadAt || 0) < 15 * 60000) {
+      autoResume();
+    } else if (state.arun && state.arun.status === 'reload') {
+      state.arun.status = 'stopped';
+      save(['arun']);
+    }
   });
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== 'local') return;
