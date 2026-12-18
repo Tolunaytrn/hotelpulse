@@ -36,7 +36,7 @@
   }
   function planKey() {
     const p = state.plan;
-    return p ? p.fileName + '#' + (p.sheetIdx || 0) : '';
+    return p ? p.fileName + '@' + (p.loadedAt || 0) + '#' + (p.sheetIdx || 0) : '';
   }
   function contractStart() {
     const b = state.bounds[contractKey];
@@ -485,7 +485,7 @@
 
     bd.append(el('div', { class: 'row' },
       el('label', null, 'Excel:'),
-      el('input', { type: 'file', accept: '.xlsx', disabled: running, on: { change: (e) => loadExcel(e.target.files[0]) } })));
+      el('input', { type: 'file', accept: '.xlsx', disabled: running, on: { change: (e) => { const f = e.target.files[0]; e.target.value = ''; loadExcel(f); } } })));
     const sh = sheet();
     if (!sh) {
       bd.append(el('div', { class: 'muted' }, 'Kontratın Excel dosyasını seçin.'));
@@ -586,7 +586,7 @@
       const errors = [];
       wb.sheets.forEach((s) => {
         try {
-          const parsed = JQR.parseRateSheet(s.rows);
+          const parsed = JQR.parseSheet(s.rows);
           if (parsed.blocks.length) sheets.push({ name: s.name, parsed });
           else errors.push(s.name + ': oda bloğu bulunamadı');
         } catch (e) {
@@ -594,14 +594,21 @@
         }
       });
       if (!sheets.length) throw new Error('Fiyat tablosu okunamadı.\n' + errors.join('\n'));
-      state.plan = { fileName: f.name, sheets, sheetIdx: 0 };
-      await save(['plan']);
-      message = { type: 'ok', text: 'Excel analiz edildi.' };
+      state.plan = { fileName: f.name, sheets, sheetIdx: 0, loadedAt: Date.now() };
+      state.arun = null; // yeni Excel = yeni iş; eski ilerleme kullanılmaz
+      await save(['plan', 'arun']);
+      const p0 = sheets[0].parsed;
+      message = { type: 'ok', text: 'Yeni Excel yüklendi: ' + f.name + ' — ' + p0.periods.length + ' dönem, ' + p0.blocks.length + ' oda' + (p0.format === 'table' ? ' (tablo formatı)' : '') + '.' };
       scheduleAutoStart();
     } catch (e) {
       message = /context invalidated/i.test(e.message)
         ? { type: 'err', text: 'Eklenti güncellendiği için bu sayfanın bağlantısı koptu. Sayfayı F5 ile yenileyip Excel\'i tekrar seçin.' }
         : { type: 'err', text: 'Excel okunamadı: ' + e.message };
+      // Eski Excel'in planı kullanılmaya devam etmesin
+      state.plan = null;
+      state.arun = null;
+      cancelAutoStart();
+      try { await save(['plan', 'arun']); } catch (_) {}
     }
     render();
   }

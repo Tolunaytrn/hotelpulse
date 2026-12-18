@@ -61,6 +61,15 @@ Değeri aynı olan art arda dönemleri tek tarih aralığında birleştirir; ör
 Pencere açılmazsa, örneğin kontratın ilk gününde allotment yoksa ya da o ay takvimde görünmüyorsa, bot bunu yazar.
 O zaman takvimde allotment olan bir güne kendiniz tıklayıp pencereyi açın ve **Doldur**'a tekrar basın. Açık pencere varsa bot onu kullanır.
 
+## Desteklenen Excel formatları
+1. **Sütun formatı**: Tarihler üst satırlarda, altında her oda için doluluk satırları (ör. "2 Adult", "2 AD + 1 CHD (2-11,99)").
+2. **Tablo formatı**: Her satırda bir oda ve bir dönem bulunur. Sütunlar şunlardır: Room type, From, Till ve doluluk kodları
+   (DBL, SNG, TRP, DBL+1CHD 0-2 ...). Hücrelerde "84,84" gibi metin ve "01.04.27" gibi tarihler olabilir.
+   Tablonun altındaki indirim (EB) tabloları dikkate alınmaz. Bu formatta Release ve Min Stay satırı yoksa yalnızca fiyatlar girilir.
+
+Bot formatı kendisi tanır. **Yeni bir Excel seçildiğinde** eski plan ve eski ilerleme silinir; aynı adlı dosyayı
+düzeltip tekrar seçseniz de yeni dosya okunur. Excel okunamazsa eski plan kullanılmaz, hata gösterilir.
+
 ## Excel'den Juniper'e hesaplama
 Bot her dönemin **toplam oda fiyatlarını** okur (dönemin ilk sütunu) ve Juniper'e yazılacak farkları kendisi hesaplar.
 Excel'de fark sütunu olması gerekmez.
@@ -75,7 +84,7 @@ Excel'de fark sütunu olması gerekmez.
 
 **Çocuk yaş aralıkları** Juniper'deki kontrattan okunur (ör. A: 0-6, B: 7-11). Excel'deki satırın yaş aralığı
 etikette "(2-11,99)" ya da yanındaki hücrelerde "0-06,99" olarak yazabilir. "0-11,99" gibi iki aralığı da kapsayan
-yaş, ikisine de uyar.
+yaş, ikisine de uyar. Juniper bandına birden fazla Excel aralığı düşerse (ör. Excel 0-2 ve 3-6, Juniper A: 2-6), bandı en çok kapsayan aralık kullanılır.
 
 Renkler: yeşil = yazıldı, turuncu = Excel'de o doluluğun satırı yok (boş bırakıldı), kırmızı = çocuk fiyatı yetişkin
 kişi başı fiyattan yüksek çıktı (Excel formülünü kontrol edin).

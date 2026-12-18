@@ -114,7 +114,7 @@
   }
   function planKey() {
     const p = state.plan;
-    return p ? p.fileName + '#' + (p.sheetIdx || 0) : '';
+    return p ? p.fileName + '@' + (p.loadedAt || 0) + '#' + (p.sheetIdx || 0) : '';
   }
   function filledList() {
     return state.filled[planKey()] || [];
@@ -169,7 +169,7 @@
     box.append(bd);
 
     // Excel
-    const file = el('input', { type: 'file', accept: '.xlsx', on: { change: (e) => loadExcel(e.target.files[0]) } });
+    const file = el('input', { type: 'file', accept: '.xlsx', on: { change: (e) => { const f = e.target.files[0]; e.target.value = ''; loadExcel(f); } } });
     const sheet = currentSheet();
     bd.append(
       el('div', {},
@@ -405,7 +405,7 @@
       const errors = [];
       wb.sheets.forEach((s) => {
         try {
-          const parsed = JQR.parseRateSheet(s.rows);
+          const parsed = JQR.parseSheet(s.rows);
           if (parsed.blocks.length) sheets.push({ name: s.name, parsed });
           else errors.push(s.name + ': oda bloğu bulunamadı');
         } catch (e) {
@@ -413,7 +413,7 @@
         }
       });
       if (!sheets.length) throw new Error('Fiyat tablosu okunamadı.\n' + errors.join('\n'));
-      state.plan = { fileName: f.name, sheets, sheetIdx: 0 };
+      state.plan = { fileName: f.name, sheets, sheetIdx: 0, loadedAt: Date.now() };
       state.ui.period = null;
       await save(['plan', 'ui']);
       message = { type: 'ok', text: 'Excel okundu: ' + sheets[0].parsed.periods.length + ' dönem, ' + sheets[0].parsed.blocks.length + ' oda bloğu.' };
@@ -421,6 +421,9 @@
       message = /context invalidated/i.test(e.message)
         ? { type: 'err', text: 'Eklenti güncellendiği için bu sayfanın bağlantısı koptu. Sayfayı F5 ile yenileyip Excel\'i tekrar seçin.' }
         : { type: 'err', text: 'Excel okunamadı: ' + e.message };
+      // Eski Excel'in planı kullanılmaya devam etmesin
+      state.plan = null;
+      try { await save(['plan']); } catch (_) {}
     }
     render();
   }

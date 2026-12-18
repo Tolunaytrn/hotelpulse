@@ -37,10 +37,10 @@
     if (/^\s*(pp|max\b|day|release|min|calc|basis)/.test(l)) return null;
     const noPar = l.replace(/\([^)]*\)/g, ' ');
     let a = null;
-    if (/\b(single|sgl)\b/.test(noPar)) a = 1;
+    if (/\b(single|sgl|sng)\b/.test(noPar)) a = 1;
     else if (/\b(double|dbl)\b/.test(noPar)) a = 2;
-    else if (/\b(triple|tpl|trpl)\b/.test(noPar)) a = 3;
-    else if (/\bquad\b/.test(noPar)) a = 4;
+    else if (/\b(triple|tpl|trpl|trp)\b/.test(noPar)) a = 3;
+    else if (/\b(quad|qdr|qua)\b/.test(noPar)) a = 4;
     const ma = noPar.match(/(\d)\s*(adults?|adl|ad|pax|yeti[şs]kin)\b/);
     if (ma) a = parseInt(ma[1], 10);
     if (a === null) return null;
@@ -49,6 +49,108 @@
     if (mk) k = parseInt(mk[1], 10);
     else if (/\b(chd|child|[çc]ocuk)\b/.test(noPar)) k = 1;
     return { a, k, ranges: parseRanges(raw) };
+  };
+
+  // ---------- Tablo biçimi: her satır bir oda × dönem, sütunlarda doluluk tipleri ----------
+  // Örnek başlık: From | Till | Room Type | Meal | DBL | SNG | TRP | SNG+1CHD 0-2 | DBL+1CHD 7-12 ...
+  function toNumber(v) {
+    if (typeof v === 'number') return Math.round(v * 100) / 100;
+    if (typeof v !== 'string') return null;
+    let t = v.trim().replace(/\s|€|eur/gi, '');
+    if (!/^-?[\d.,]+$/.test(t)) return null;
+    if (t.includes(',') && t.includes('.')) t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+    else t = t.replace(',', '.');
+    const n = parseFloat(t);
+    return isNaN(n) ? null : Math.round(n * 100) / 100;
+  }
+  function toDateParts(v) {
+    if (isDateSerial(v)) return serialToParts(v);
+    const m = String(v == null ? '' : v).trim().match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
+    if (!m) return null;
+    let y = parseInt(m[3], 10);
+    if (y < 100) y += 2000;
+    return { d: parseInt(m[1], 10), m: parseInt(m[2], 10), y };
+  }
+  JQR.parseTableSheet = function (rows) {
+    const norm = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().toLowerCase();
+    let hdr = -1;
+    for (let r = 0; r < rows.length && hdr < 0; r++) {
+      const cells = (rows[r] || []).map(norm);
+      if (cells.some((c) => /^(room ?type|room|oda( tipi)?)$/.test(c)) && cells.some((c) => /^(from|till|to)$/.test(c))) hdr = r;
+    }
+    if (hdr < 0) return null;
+    const blocks = {};
+    const order = [];
+    const periodMap = {};
+    const entries = [];
+    let mealPlan = '';
+    let cols = null;
+    for (let r = hdr; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const cells = row.map(norm);
+      // Başlık satırı (tabloda tekrar edebilir)
+      if (cells.some((c) => /^(room ?type|room|oda( tipi)?)$/.test(c)) && cells.some((c) => /^(from|till|to)$/.test(c))) {
+        cols = { room: -1, from: -1, till: -1, meal: -1, occ: [] };
+        cells.forEach((c, i) => {
+          if (/^(room ?type|room|oda( tipi)?)$/.test(c)) cols.room = i;
+          else if (c === 'from') cols.from = i;
+          else if (c === 'till' || c === 'to') cols.till = i;
+          else if (/^(meal|board|pansiyon)$/.test(c)) cols.meal = i;
+          else if (i > cols.room && cols.room >= 0) {
+            const occ = JQR.parseOcc(String(row[i]));
+            if (occ) cols.occ.push({ i, label: String(row[i]).trim(), ...occ });
+          }
+        });
+        continue;
+      }
+      if (!cols || cols.room < 0 || cols.from < 0 || cols.till < 0) continue;
+      const room = String(row[cols.room] == null ? '' : row[cols.room]).replace(/\s+/g, ' ').trim();
+      const a = toDateParts(row[cols.from]);
+      const b = toDateParts(row[cols.till]);
+      if (!a || !b) {
+        // Başka bir tablonun başlığı (ör. indirim listesi): bu tablo bitti.
+        if (cells.filter((c) => c && /[a-zğüşöçı]/.test(c)).length >= 3) cols = null;
+        continue;
+      }
+      if (!/[a-zA-ZğüşöçıİĞÜŞÖÇ]/.test(room) || toDateParts(room)) continue;
+      const meal = cols.meal >= 0 ? String(row[cols.meal] || '').trim() : '';
+      if (meal && !mealPlan) mealPlan = meal;
+      const pk = a.y + '-' + a.m + '-' + a.d + '|' + b.y + '-' + b.m + '-' + b.d;
+      periodMap[pk] = { start: a, end: b };
+      entries.push({ room, meal, pk, vals: cols.occ.map((o) => ({ o, v: toNumber(row[o.i]) })) });
+    }
+    if (!entries.length) return null;
+    const key = (p) => p.y * 10000 + p.m * 100 + p.d;
+    const pkeys = Object.keys(periodMap).sort((x, y) => key(periodMap[x].start) - key(periodMap[y].start));
+    const periods = pkeys.map((k) => ({ col: null, start: periodMap[k].start, end: periodMap[k].end }));
+    const meals = new Set(entries.map((e) => e.meal).filter(Boolean));
+    entries.forEach((e) => {
+      const name = meals.size > 1 && e.meal ? e.room + ' – ' + e.meal : e.room;
+      if (!blocks[name]) { blocks[name] = { name, rows: [] }; order.push(name); }
+      const pi = pkeys.indexOf(e.pk);
+      e.vals.forEach(({ o, v }) => {
+        let row = blocks[name].rows.find((x) => x.key === o.label);
+        if (!row) {
+          row = { label: o.label + (o.ranges.length ? ' [' + o.ranges.map((x) => x.lo + '-' + x.hi).join(' / ') + ']' : ''), a: o.a, k: o.k, ranges: o.ranges, v: periods.map(() => null) };
+          row.key = o.label;
+          blocks[name].rows.push(row);
+        }
+        row.v[pi] = v;
+      });
+    });
+    const good = order.map((n) => blocks[n]).filter((b) => b.rows.length);
+    good.forEach((b) => {
+      b.rows.forEach((x) => { delete x.key; });
+      b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0);
+    });
+    return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good, restr: { release: null, minStay: null, maxStay: null }, format: 'table' };
+  };
+
+  // Sayfa biçimini otomatik tanır: tablo biçimi ya da sütunlarda dönem olan kontrat biçimi.
+  JQR.parseSheet = function (rows) {
+    const t = JQR.parseTableSheet(rows);
+    if (t && t.blocks.length) return t;
+    return JQR.parseRateSheet(rows);
   };
 
   // rows: [[...]] (0 tabanlı)
@@ -285,7 +387,16 @@
         if (rk[i] === kids[i]) exact++;
         else if (rk[i] !== '*') return;
       }
-      if (exact > bestExact) { best = row; bestExact = exact; }
+      // Aynı banda birden fazla Excel aralığı düşüyorsa (ör. 0-2 ve 3-6 → A 2-6)
+      // bandı en çok kapsayan aralık seçilir.
+      let ov = 0;
+      for (let i = 0; i < kids.length; i++) {
+        const rg = row.ranges.length ? row.ranges[Math.min(i, row.ranges.length - 1)] : null;
+        const b = bands.find((x) => x.band === kids[i]);
+        if (rg && b) ov += Math.max(0, Math.min(rg.hi, b.to + 1) - Math.max(rg.lo, b.from));
+      }
+      const score = exact * 1000 + ov;
+      if (score > bestExact) { best = row; bestExact = score; }
     });
     return best;
   }
