@@ -90,7 +90,7 @@ Excel'de fark sütunu olması gerekmez.
 |---|---|---|---|
 | unit | – | – | 2 yetişkin toplamı (yoksa ilk satır) |
 | adu | Double ÷ 2 | Single | boş (turuncu) |
-| 3adu | Triple − Double | – | 3 Adult − 2 Adult |
+| 3adu | Triple − Double (Triple satırı yoksa "TRPL + 1 CHD" − Double: 3+0 ve 3+1 aynı fiyat) | – | 3 Adult − 2 Adult |
 | chA1 / chB1 | (Double + 1 çocuk) − Double | (Single + 1 çocuk) − Single | (2 AD + 1 çocuk) − 2 AD |
 | chA2 / chB2 | (Double + 2 çocuk) − (Double + 1 çocuk) | (Single + 2 çocuk) − (Single + 1 çocuk) | aynı mantık |
 
