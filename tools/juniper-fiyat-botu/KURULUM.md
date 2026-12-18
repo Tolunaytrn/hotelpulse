@@ -66,7 +66,11 @@ O zaman takvimde allotment olan bir güne kendiniz tıklayıp pencereyi açın v
 2. **Tablo formatı**: Her satırda bir oda ve bir dönem bulunur. Sütunlar şunlardır: Room type, From, Till ve doluluk kodları
    (DBL, SNG, TRP, DBL+1CHD 0-2 ...). Hücrelerde "84,84" gibi metin ve "01.04.27" gibi tarihler olabilir.
    Tablonun altındaki indirim (EB) tabloları dikkate alınmaz. **Release**, **Min Stay** (ya da **Nights**) ve **Max Stay**
-   sütunları doluysa bot bunları dönem dönem okur ("??" boş sayılır).
+   sütunları doluysa bot bunları dönem dönem okur ("??" boş sayılır). "3-99" gibi değerde 3 = Min Stay; "5-14" gibi
+   değerde 14 Max Stay olarak da girilir. "Min 3", "3 gece" gibi yazımlar da okunur. Başlık adları: Release / Release Days /
+   Cut Off, Min Stay / Min Night / MLOS / Nights, Max Stay.
+   Fiyat tablosundan ayrı bir kısıt tablosu da olabilir (ör. Room | Date From | Date To | Min Stay | Release); bot onu
+   kendi tarihleriyle girer.
 
 **Excel'de Release / Min Stay yoksa:** Otomatik mod panelinde "Excel'de yok →" satırına gece/gün sayısını yazın
 (ör. Min Stay 3, Release 7). Bu değer Excel'deki tüm dönemlere girilir. Böyle bir Excel seçildiğinde bot 5 yerine

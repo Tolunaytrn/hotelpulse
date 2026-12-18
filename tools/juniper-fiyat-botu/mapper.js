@@ -71,43 +71,63 @@
     if (y < 100) y += 2000;
     return { d: parseInt(m[1], 10), m: parseInt(m[2], 10), y };
   }
+  // Kısıt sütunu başlıkları (ERP dışa aktarımlarında farklı yazımlar)
+  const RE_ROOM = /^(room ?type|room ?name|room|oda( tipi| adı)?|accommodation)$/;
+  const RE_FROM = /^(from|date from|start|start date|stay from|stay date begin|begin|başlangıç|baslangic|ilk tarih)$/;
+  const RE_TILL = /^(till|to|until|date to|end|end date|stay to|stay date end|bitiş|bitis|son tarih)$/;
+  function restrCol(c) {
+    c = c.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/^(release|rel\.?|rls|relase|release days?|release period|cut ?off( days?)?|option days?|opsiyon)$/.test(c)) return 'release';
+    if (/^(max\.? ?(stay|nights?|night stay|los)|maximum (stay|nights?)|max konaklama|max gece)$/.test(c)) return 'maxStay';
+    if (/^(min\.? ?(stay|nights?|night stay|los)|minimum (stay|nights?|length of stay)|minstay|min ?los|mlos|los|nights?|stay|gece|min konaklama|min gece|minimum konaklama)$/.test(c)) return 'minStay';
+    return null;
+  }
+  // "3" → {v:3}; "3-99" / "3/14" → {v:3, max:14}; "Min 3 gece" → {v:3}; "??" → null
+  function restrVal(x) {
+    if (typeof x === 'number') return x >= 0 ? { v: Math.round(x) } : null;
+    if (typeof x !== 'string') return null;
+    const t = x.trim();
+    let m = t.match(/(\d+)\s*[-–\/]\s*(\d+)/);
+    if (m) return { v: parseInt(m[1], 10), max: parseInt(m[2], 10) };
+    m = t.match(/\d+/);
+    return m ? { v: parseInt(m[0], 10) } : null;
+  }
+  function headerCols(cells, row) {
+    const exact = (re2) => cells.findIndex((c) => re2.test(c));
+    let from = cells.indexOf('from');
+    if (from < 0) from = exact(RE_FROM);
+    let till = cells.findIndex((c) => c === 'till' || c === 'to');
+    if (till < 0) till = exact(RE_TILL);
+    if (from < 0 || till < 0) return null;
+    const cols = { room: exact(RE_ROOM), from, till, meal: -1, occ: [], restr: {} };
+    cells.forEach((c, i) => {
+      if (i === cols.room || i === from || i === till || !c) return;
+      if (/^(meal|board|pansiyon|meal plan)$/.test(c)) { cols.meal = i; return; }
+      const rk = restrCol(c);
+      if (rk) { if (cols.restr[rk] == null) cols.restr[rk] = i; return; }
+      if (cols.room >= 0 && i > cols.room) {
+        const occ = JQR.parseOcc(String(row[i]));
+        if (occ) cols.occ.push({ i, label: String(row[i]).trim(), ...occ });
+      }
+    });
+    if (cols.room < 0 && !Object.keys(cols.restr).length) return null;
+    return cols;
+  }
   JQR.parseTableSheet = function (rows) {
     const norm = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().toLowerCase();
-    let hdr = -1;
-    for (let r = 0; r < rows.length && hdr < 0; r++) {
-      const cells = (rows[r] || []).map(norm);
-      if (cells.some((c) => /^(room ?type|room|oda( tipi)?)$/.test(c)) && cells.some((c) => /^(from|till|to)$/.test(c))) hdr = r;
-    }
-    if (hdr < 0) return null;
     const blocks = {};
     const order = [];
     const periodMap = {};
     const entries = [];
+    const restrOnly = []; // fiyatsız kısıt satırları (ayrı Min Stay / Release tablosu)
     let mealPlan = '';
     let cols = null;
-    for (let r = hdr; r < rows.length; r++) {
+    for (let r = 0; r < rows.length; r++) {
       const row = rows[r] || [];
       const cells = row.map(norm);
-      // Başlık satırı (tabloda tekrar edebilir)
-      if (cells.some((c) => /^(room ?type|room|oda( tipi)?)$/.test(c)) && cells.some((c) => /^(from|till|to)$/.test(c))) {
-        cols = { room: -1, from: -1, till: -1, meal: -1, occ: [], restr: {} };
-        cells.forEach((c, i) => {
-          if (/^(room ?type|room|oda( tipi)?)$/.test(c)) cols.room = i;
-          else if (c === 'from') cols.from = i;
-          else if (c === 'till' || c === 'to') cols.till = i;
-          else if (/^(meal|board|pansiyon)$/.test(c)) cols.meal = i;
-          else if (/^(release|rel\.?|release days?|relase)$/.test(c)) cols.restr.release = i;
-          else if (/^(min\.? ?stay|minimum stay|min\.? ?nights?|nights|mlos|min konaklama)$/.test(c)) cols.restr.minStay = i;
-          else if (/^(max\.? ?stay|maximum stay|max\.? ?nights?|max konaklama)$/.test(c)) cols.restr.maxStay = i;
-          else if (i > cols.room && cols.room >= 0) {
-            const occ = JQR.parseOcc(String(row[i]));
-            if (occ) cols.occ.push({ i, label: String(row[i]).trim(), ...occ });
-          }
-        });
-        continue;
-      }
-      if (!cols || cols.room < 0 || cols.from < 0 || cols.till < 0) continue;
-      const room = String(row[cols.room] == null ? '' : row[cols.room]).replace(/\s+/g, ' ').trim();
+      const h = headerCols(cells, row);
+      if (h) { cols = h; continue; }
+      if (!cols) continue;
       const a = toDateParts(row[cols.from]);
       const b = toDateParts(row[cols.till]);
       if (!a || !b) {
@@ -115,14 +135,27 @@
         if (cells.filter((c) => c && /[a-zğüşöçı]/.test(c)).length >= 3) cols = null;
         continue;
       }
+      const rv = {};
+      Object.entries(cols.restr).forEach(([k, i]) => {
+        const x = restrVal(row[i]);
+        if (!x) return;
+        if (rv[k] == null) rv[k] = x.v;
+        // "3-14" min stay sütununda: 14 = max stay (99 vb. sınırsız sayılır)
+        if (k === 'minStay' && x.max != null && x.max < 60 && cols.restr.maxStay == null && rv.maxStay == null) rv.maxStay = x.max;
+      });
+      const room = cols.room >= 0 ? String(row[cols.room] == null ? '' : row[cols.room]).replace(/\s+/g, ' ').trim() : '';
+      const vals = cols.occ.map((o) => ({ o, v: toNumber(row[o.i]) }));
+      const hasPrice = vals.some((x) => x.v !== null);
+      if (!hasPrice) {
+        if (Object.keys(rv).length) restrOnly.push({ start: a, end: b, rv });
+        continue;
+      }
       if (!/[a-zA-ZğüşöçıİĞÜŞÖÇ]/.test(room) || toDateParts(room)) continue;
       const meal = cols.meal >= 0 ? String(row[cols.meal] || '').trim() : '';
       if (meal && !mealPlan) mealPlan = meal;
       const pk = a.y + '-' + a.m + '-' + a.d + '|' + b.y + '-' + b.m + '-' + b.d;
       periodMap[pk] = { start: a, end: b };
-      const rv = {};
-      Object.entries(cols.restr).forEach(([k, i]) => { const n = toNumber(row[i]); if (n !== null && n >= 0) rv[k] = Math.round(n); });
-      entries.push({ room, meal, pk, rv, vals: cols.occ.map((o) => ({ o, v: toNumber(row[o.i]) })) });
+      entries.push({ room, meal, pk, rv, vals });
     }
     if (!entries.length) return null;
     const key = (p) => p.y * 10000 + p.m * 100 + p.d;
@@ -148,8 +181,9 @@
       b.rows.forEach((x) => { delete x.key; });
       b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0);
     });
-    // Release / Min Stay / Max Stay sütunları (dönem başına; odalar farklıysa en büyüğü)
+    // Fiyat satırlarındaki kısıtlar: dönem başına (odalar farklıysa en büyüğü)
     const restr = { release: null, minStay: null, maxStay: null };
+    const restrRanges = {};
     ['release', 'minStay', 'maxStay'].forEach((k) => {
       const vals = periods.map(() => null);
       entries.forEach((e) => {
@@ -158,8 +192,17 @@
         vals[pi] = vals[pi] == null ? e.rv[k] : Math.max(vals[pi], e.rv[k]);
       });
       if (vals.some((v) => v != null)) restr[k] = vals;
+      // Ayrı kısıt tablosu: kendi tarihleriyle
+      const list = [];
+      restrOnly.forEach((x) => {
+        if (x.rv[k] == null) return;
+        const same = list.find((y) => key(y.start) === key(x.start) && key(y.end) === key(x.end));
+        if (same) same.value = Math.max(same.value, x.rv[k]);
+        else list.push({ start: x.start, end: x.end, value: x.rv[k] });
+      });
+      if (list.length && !restr[k]) restrRanges[k] = list.sort((p, q) => key(p.start) - key(q.start));
     });
-    return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good, restr, format: 'table' };
+    return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good, restr, restrRanges, format: 'table' };
   };
 
   // Sayfa biçimini otomatik tanır: tablo biçimi ya da sütunlarda dönem olan kontrat biçimi.
@@ -243,6 +286,17 @@
   // Aynı değerli, tarihleri bitişik ardışık dönemleri tek aralıkta birleştirir.
   // Dönüş: [{ start, end, value, periods:[i,...] }]
   JQR.restrGroups = function (sheet, key) {
+    const rr = sheet.restrRanges && sheet.restrRanges[key];
+    if (rr && rr.length) {
+      const toD = (p) => Date.UTC(p.y, p.m - 1, p.d);
+      const out = [];
+      rr.forEach((g) => {
+        const last = out[out.length - 1];
+        if (last && last.value === g.value && toD(g.start) - toD(last.end) <= 86400000) last.end = g.end;
+        else out.push({ start: g.start, end: g.end, value: g.value, periods: [] });
+      });
+      return out;
+    }
     const vals = sheet.restr && sheet.restr[key];
     if (!vals) return [];
     const toDate = (p) => Date.UTC(p.y, p.m - 1, p.d);
