@@ -85,7 +85,7 @@
     if (!visible(rel)) {
       opened = clickCell('re', [parseDmy(open), parseDmy(ini)]);
       if (!opened) throw new Error(notFound('Release', [parseDmy(open), parseDmy(ini)]));
-      rel = await waitFor(() => { const e = document.getElementById('campoRelease'); return visible(e) && e; }, 8000);
+      rel = await waitFor(() => { const e = document.getElementById('campoRelease'); return visible(e) && e; }, 30000);
       if (!rel) throw new Error('Release penceresi ' + opened + ' hücresine tıklanınca açılmadı. Allotment olan bir güne kendiniz tıklayıp tekrar deneyin.');
       await sleep(300);
     }
@@ -128,7 +128,7 @@
     if (!w) {
       opened = clickCell('rs', [parseDmy(open), parseDmy(ini)]);
       if (!opened) throw new Error(notFound('Restrictions', [parseDmy(open), parseDmy(ini)]));
-      w = await waitFor(restrFrame, 15000);
+      w = await waitFor(restrFrame, 45000);
       if (!w) throw new Error('Restrictions penceresi ' + opened + ' hücresine tıklanınca açılmadı. Allotment olan bir güne kendiniz tıklayıp tekrar deneyin.');
       await sleep(500);
     }
@@ -225,7 +225,7 @@
     const before = pendingCount();
     if (kind === 'release') {
       if (!clickBtn(document, '#btnCrearCerrar button')) throw new Error('Release penceresinde "Add and close" düğmesi bulunamadı.');
-      const closed = await waitFor(() => !visible(document.getElementById('campoRelease')), 6000);
+      const closed = await waitFor(() => !visible(document.getElementById('campoRelease')), 30000);
       if (!closed) {
         const m = msgInfo();
         throw new Error('Release eklenemedi' + (m ? ': ' + m.text : ' (pencere kapanmadı).'));
@@ -236,7 +236,7 @@
       if (!clickBtn(w.document, '#btnCrearCerrar-btnEl') && !clickBtn(w.document, '#btnCrearCerrar button')) {
         throw new Error('Restrictions penceresinde "Add and close" düğmesi bulunamadı.');
       }
-      const closed = await waitFor(() => !restrFrame(), 6000);
+      const closed = await waitFor(() => !restrFrame(), 30000);
       if (!closed) {
         const m = msgInfo(w);
         throw new Error('Min/Max Stay eklenemedi' + (m ? ': ' + m.text : ' (pencere kapanmadı).'));
@@ -251,7 +251,7 @@
     if (before === 0) return { before, after: 0, skipped: true };
     if (!clickBtn(document, '#btnConfirmar button')) throw new Error('"Confirm" düğmesi bulunamadı (bekleyen işlem listesi görünmüyor).');
     const texts = [];
-    const end = Date.now() + 90000;
+    const end = Date.now() + 240000;
     while (Date.now() < end) {
       await sleep(400);
       const m = msgInfo();
@@ -269,7 +269,7 @@
         if (!msgInfo()) return { before, after: 0, texts };
       }
     }
-    throw new Error('Confirm 90 saniyede tamamlanmadı. Sayfayı kontrol edin.');
+    throw new Error('Confirm 4 dakikada tamamlanmadı. Sayfayı kontrol edin.');
   }
 
   // ---------- Mesajlar ----------

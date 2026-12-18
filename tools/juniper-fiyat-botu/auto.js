@@ -16,7 +16,7 @@
     plan: null,
     settings: { year: '', dec: ',' },
     bounds: {},
-    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: true },
+    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: true, every: 3 },
     arun: null, // { planKey, steps, idx, log:[], status }
     aui: { open: true },
   };
@@ -160,7 +160,7 @@
       }
       const p = await callQr(f, 'ping', null, 1000);
       return p.ok ? f : null;
-    }, 30000);
+    }, 90000);
     if (blockMsg) return { blockMsg };
     if (!ready) fail('Quick Rates Upload penceresi açılmadı.');
     return { frame: ready };
@@ -182,7 +182,7 @@
     }
     let frame = o.frame;
 
-    const r = await callQr(frame, 'fill', { period: step.period }, 20000);
+    const r = await callQr(frame, 'fill', { period: step.period }, 60000);
     if (!r.ok) fail(r.error === 'timeout' ? 'Fiyatlar doldurulamadı (yanıt yok).' : r.error);
     let info = r.written + ' kutu yazıldı';
     if (r.missing) info += ', ' + r.missing + ' boş';
@@ -204,33 +204,33 @@
     const saveBtn = frame.contentDocument.getElementById('_ctl0_data_holder_guardar');
     if (!saveBtn) fail('"Save changes" düğmesi bulunamadı.');
     saveBtn.click();
-    const closed = await waitFor(() => !qrFrame(), 45000);
+    const closed = await waitFor(() => !qrFrame(), 120000);
     if (!closed) fail('Save changes sonrası Quick Rates penceresi kapanmadı. Penceredeki uyarıyı kontrol edin.');
-    await waitFor(async () => { const s = await callMain('state'); return s.ok && s.msg && s.msg.buttons.length; }, 5000);
+    await waitFor(async () => { const s = await callMain('state'); return s.ok && s.msg && s.msg.buttons.length; }, 15000);
     const txt = await closeMsg('Kayıt');
     if (txt) log('  ' + txt);
-    const after = await waitFor(async () => { const n = await pending(); return n > before ? n : null; }, 5000);
+    const after = await waitFor(async () => { const n = await pending(); return n > before ? n : null; }, 15000);
     if (!after) fail('Kayıt bekleyen işlemlere eklenmedi (önce ' + before + ', sonra ' + (await pending()) + ').');
   }
 
   async function stepRestr(step) {
     await closeMsg('Önceki mesaj');
     const before = await pending();
-    const r = await callMain(step.kind, { ini: step.ini, fin: step.fin, value: step.value, open: contractStart() }, 40000);
+    const r = await callMain(step.kind, { ini: step.ini, fin: step.fin, value: step.value, open: contractStart() }, 90000);
     if (!r.ok) fail(r.error);
     const rb = r.readback || {};
     if (String(rb.value) !== String(step.value)) fail('Pencerede görünen değer ' + rb.value + ', beklenen ' + step.value + '.');
     if (r.warn && r.warn.length) log('  ' + r.warn.join(' '));
-    const c = await callMain('commit', { kind: step.kind === 'release' ? 'release' : 'restr' }, 20000);
+    const c = await callMain('commit', { kind: step.kind === 'release' ? 'release' : 'restr' }, 45000);
     if (!c.ok) fail(c.error);
     await closeMsg(KIND_TITLE[step.kind]);
-    const after = await waitFor(async () => { const n = await pending(); return n > before ? n : null; }, 5000);
+    const after = await waitFor(async () => { const n = await pending(); return n > before ? n : null; }, 15000);
     if (!after) fail(KIND_TITLE[step.kind] + ' bekleyen işlemlere eklenmedi.');
   }
 
   async function stepConfirm() {
     await closeMsg('Önceki mesaj');
-    const r = await callMain('confirm', null, 100000);
+    const r = await callMain('confirm', null, 250000);
     if (!r.ok) fail(r.error);
     if (r.skipped) log('  Bekleyen işlem yok.');
     else log('  ' + r.before + ' işlem onaylandı.' + (r.texts && r.texts.length ? ' ' + r.texts[r.texts.length - 1] : ''));
@@ -272,6 +272,17 @@
         else if (step.type === 'confirm') await stepConfirm();
         log('  ✓ tamam');
         run0.idx++;
+        // Her N işlemde bir Confirm: bekleyen liste büyüyünce Juniper çok yavaşlıyor.
+        if (step.type === 'confirm') run0.since = 0;
+        else run0.since = (run0.since || 0) + 1;
+        const every = parseInt(state.aopt.every, 10) || 0;
+        const next = run0.steps[run0.idx];
+        if (every > 0 && run0.since >= every && next && next.type !== 'confirm') {
+          log('• Ara Confirm (' + run0.since + ' işlem)');
+          await stepConfirm();
+          log('  ✓ tamam');
+          run0.since = 0;
+        }
         await save(['arun']);
       }
       run0.status = 'done';
@@ -389,7 +400,11 @@
       opt('minStay', '2) Min Stay'),
       grp('maxStay').length ? opt('maxStay', '   Max Stay') : null,
       opt('release', '3) Release'),
-      el('div', { class: 'muted' }, '4) En sonda Confirm (Juniper bekleyen değişiklik sınırı uyarısı verirse arada da Confirm yapılır)'),
+      el('div', { class: 'row' },
+        el('span', null, '4) Her'),
+        el('input', { type: 'text', size: 2, value: String(state.aopt.every), disabled: running,
+          on: { change: (e) => { const n = parseInt(e.target.value, 10); state.aopt.every = n > 0 ? n : 0; save(['aopt']); render(); } } }),
+        el('span', null, 'işlemde bir Confirm (0 = sadece en sonda)')),
       opt('check', 'İlk dönemi kaydetmeden önce durup kontrol ettir')));
 
     const ar = state.arun && state.arun.planKey === planKey() ? state.arun : null;

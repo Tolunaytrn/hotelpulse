@@ -24,7 +24,8 @@ Takvim sayfasında (Accommodation search) sağ üstte **Juniper Otomatik Mod** p
    1. **Fiyatlar:** her dönem için Quick Rates Upload'u açar, doldurur ve Save changes'e basar.
    2. **Min Stay:** Restrictions penceresini açar, doldurur ve Add and close'a basar.
    3. **Release:** Release penceresini açar, doldurur ve Add and close'a basar.
-   4. **Confirm:** en sonda bekleyen tüm işlemleri onaylar. Juniper "çok fazla bekleyen değişiklik" uyarısı verirse arada da Confirm yapar.
+   4. **Confirm:** varsayılan olarak her 3 işlemde bir ve en sonda Confirm'e basar. Bekleyen liste büyüyünce Juniper yavaşladığı için böyle.
+      Sayıyı panelden değiştirebilirsiniz (0 = sadece en sonda). Juniper "çok fazla bekleyen değişiklik" uyarısı verirse de araya Confirm girer.
 5. "İlk dönemi kaydetmeden önce durup kontrol ettir" işaretliyse (varsayılan), bot ilk dönemi doldurup durur.
    Quick Rates penceresindeki kutuları ve oda eşleştirmesini kontrol edin, sonra **Devam et**'e basın. Kalan her şeyi bot yapar.
 6. **Durdur** ile istediğiniz an durdurabilirsiniz. Bir hata olursa bot durur ve nedenini yazar.
