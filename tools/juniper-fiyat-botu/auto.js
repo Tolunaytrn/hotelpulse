@@ -46,6 +46,21 @@
 
   // ---------- Adımlar ----------
   const KIND_TITLE = { release: 'Release', minStay: 'Min Stay', maxStay: 'Max Stay' };
+  // Excel'deki değerler; Excel'de yoksa paneldeki "Excel'de yoksa" değeri tüm dönemlere uygulanır.
+  function manualVal(k) {
+    const d = state.plan && state.plan.def;
+    const n = d ? parseInt(d[k], 10) : NaN;
+    return isNaN(n) || n < 0 ? null : n;
+  }
+  function restrGroupsEff(sh, k) {
+    const g = JQR.restrGroups(sh, k);
+    if (g.length) return g;
+    const v = manualVal(k);
+    if (v === null) return [];
+    return JQR.restrGroups({ periods: sh.periods, restr: { [k]: sh.periods.map(() => v) } }, k);
+  }
+  function excelHas(sh, k) { return JQR.restrGroups(sh, k).length > 0; }
+
   function buildSteps() {
     const sh = sheet();
     const y = state.settings.year;
@@ -59,7 +74,7 @@
     }
     ['minStay', 'maxStay', 'release'].forEach((k) => {
       if (!o[k]) return;
-      JQR.restrGroups(sh, k).forEach((g) => {
+      restrGroupsEff(sh, k).forEach((g) => {
         const ini = JQR.formatDate(g.start, y);
         const fin = JQR.formatDate(g.end, y);
         steps.push({ type: 'restr', kind: k, ini, fin, value: g.value, label: KIND_TITLE[k] + ' ' + g.value + ' gece: ' + ini + ' – ' + fin });
@@ -503,16 +518,38 @@
     // Analiz özeti
     const p0 = sh.periods[0];
     const pN = sh.periods[sh.periods.length - 1];
-    const grp = (k) => JQR.restrGroups(sh, k);
+    const grp = (k) => restrGroupsEff(sh, k);
     const fmtG = (k) => grp(k).map((g) => g.value + ' (' + JQR.formatDate(g.start, y).slice(0, 5) + '–' + JQR.formatDate(g.end, y).slice(0, 5) + ')').join(', ');
     const cs = contractStart();
     bd.append(el('div', { class: 'sum' },
       el('div', null, el('b', null, state.plan.fileName)),
       el('div', null, 'Fiyat: ' + sh.periods.length + ' dönem, ' + JQR.formatDate(p0.start, y) + ' – ' + JQR.formatDate(pN.end, y) + ', ' + sh.blocks.length + ' oda bloğu'),
-      grp('minStay').length ? el('div', null, 'Min Stay: ' + fmtG('minStay')) : el('div', { class: 'muted' }, 'Min Stay: Excel\'de yok'),
-      grp('maxStay').length ? el('div', null, 'Max Stay: ' + fmtG('maxStay')) : null,
-      grp('release').length ? el('div', null, 'Release: ' + fmtG('release')) : el('div', { class: 'muted' }, 'Release: Excel\'de yok'),
+      grp('minStay').length ? el('div', null, 'Min Stay: ' + fmtG('minStay') + (excelHas(sh, 'minStay') ? '' : ' (elle)')) : el('div', { class: 'muted' }, 'Min Stay: Excel\'de yok'),
+      grp('maxStay').length ? el('div', null, 'Max Stay: ' + fmtG('maxStay') + (excelHas(sh, 'maxStay') ? '' : ' (elle)')) : null,
+      grp('release').length ? el('div', null, 'Release: ' + fmtG('release') + (excelHas(sh, 'release') ? '' : ' (elle)')) : el('div', { class: 'muted' }, 'Release: Excel\'de yok'),
       el('div', { class: 'muted' }, 'Kontrat başlangıcı: ' + (cs || 'bilinmiyor (Quick Rates bir kez açılınca öğrenilir)'))));
+
+    // Excel'de olmayan kısıtlar için elle değer (tüm Excel dönemlerine uygulanır)
+    const missing = ['minStay', 'maxStay', 'release'].filter((k) => !excelHas(sh, k));
+    if (missing.length) {
+      const names = { minStay: 'Min Stay', maxStay: 'Max Stay', release: 'Release' };
+      const defRow = el('div', { class: 'row' }, el('label', null, 'Excel\'de yok →'));
+      missing.forEach((k) => {
+        defRow.append(el('span', null, names[k] + ':'),
+          el('input', { type: 'text', size: 2, value: (state.plan.def && state.plan.def[k]) || '', disabled: running,
+            on: {
+              focus: () => { if (autoTimer) { cancelAutoStart(); render(); root.querySelector('input[data-k="' + k + '"]')?.focus(); } },
+              change: async (e) => {
+                state.plan.def = state.plan.def || {};
+                state.plan.def[k] = e.target.value.replace(/\D/g, '').slice(0, 3);
+                state.arun = null;
+                await save(['plan', 'arun']);
+                render();
+              },
+            }, 'data-k': k }));
+      });
+      bd.append(defRow, el('div', { class: 'muted' }, 'Gece/gün sayısını yazın; tüm Excel dönemlerine (' + JQR.formatDate(p0.start, y).slice(0, 5) + '–' + JQR.formatDate(pN.end, y).slice(0, 5) + ') girilir. Boş = girilmez.'));
+    }
 
     bd.append(el('div', null,
       el('label', null, 'Yapılacaklar (bu sırayla):'),
@@ -569,7 +606,9 @@
   function scheduleAutoStart() {
     cancelAutoStart();
     if (running || !buildSteps().length) return;
-    autoLeft = 5;
+    const sh0 = sheet();
+    // Excel'de Release/Min Stay yoksa elle yazmak için daha uzun süre tanı
+    autoLeft = sh0 && (!excelHas(sh0, 'minStay') || !excelHas(sh0, 'release')) ? 15 : 5;
     autoTimer = setInterval(() => {
       autoLeft--;
       if (autoLeft <= 0) { cancelAutoStart(); run(false); return; }

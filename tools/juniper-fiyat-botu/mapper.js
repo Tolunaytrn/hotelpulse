@@ -90,12 +90,15 @@
       const cells = row.map(norm);
       // Başlık satırı (tabloda tekrar edebilir)
       if (cells.some((c) => /^(room ?type|room|oda( tipi)?)$/.test(c)) && cells.some((c) => /^(from|till|to)$/.test(c))) {
-        cols = { room: -1, from: -1, till: -1, meal: -1, occ: [] };
+        cols = { room: -1, from: -1, till: -1, meal: -1, occ: [], restr: {} };
         cells.forEach((c, i) => {
           if (/^(room ?type|room|oda( tipi)?)$/.test(c)) cols.room = i;
           else if (c === 'from') cols.from = i;
           else if (c === 'till' || c === 'to') cols.till = i;
           else if (/^(meal|board|pansiyon)$/.test(c)) cols.meal = i;
+          else if (/^(release|rel\.?|release days?|relase)$/.test(c)) cols.restr.release = i;
+          else if (/^(min\.? ?stay|minimum stay|min\.? ?nights?|nights|mlos|min konaklama)$/.test(c)) cols.restr.minStay = i;
+          else if (/^(max\.? ?stay|maximum stay|max\.? ?nights?|max konaklama)$/.test(c)) cols.restr.maxStay = i;
           else if (i > cols.room && cols.room >= 0) {
             const occ = JQR.parseOcc(String(row[i]));
             if (occ) cols.occ.push({ i, label: String(row[i]).trim(), ...occ });
@@ -117,7 +120,9 @@
       if (meal && !mealPlan) mealPlan = meal;
       const pk = a.y + '-' + a.m + '-' + a.d + '|' + b.y + '-' + b.m + '-' + b.d;
       periodMap[pk] = { start: a, end: b };
-      entries.push({ room, meal, pk, vals: cols.occ.map((o) => ({ o, v: toNumber(row[o.i]) })) });
+      const rv = {};
+      Object.entries(cols.restr).forEach(([k, i]) => { const n = toNumber(row[i]); if (n !== null && n >= 0) rv[k] = Math.round(n); });
+      entries.push({ room, meal, pk, rv, vals: cols.occ.map((o) => ({ o, v: toNumber(row[o.i]) })) });
     }
     if (!entries.length) return null;
     const key = (p) => p.y * 10000 + p.m * 100 + p.d;
@@ -143,7 +148,18 @@
       b.rows.forEach((x) => { delete x.key; });
       b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0);
     });
-    return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good, restr: { release: null, minStay: null, maxStay: null }, format: 'table' };
+    // Release / Min Stay / Max Stay sütunları (dönem başına; odalar farklıysa en büyüğü)
+    const restr = { release: null, minStay: null, maxStay: null };
+    ['release', 'minStay', 'maxStay'].forEach((k) => {
+      const vals = periods.map(() => null);
+      entries.forEach((e) => {
+        if (e.rv[k] == null) return;
+        const pi = pkeys.indexOf(e.pk);
+        vals[pi] = vals[pi] == null ? e.rv[k] : Math.max(vals[pi], e.rv[k]);
+      });
+      if (vals.some((v) => v != null)) restr[k] = vals;
+    });
+    return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good, restr, format: 'table' };
   };
 
   // Sayfa biçimini otomatik tanır: tablo biçimi ya da sütunlarda dönem olan kontrat biçimi.

@@ -65,7 +65,12 @@ O zaman takvimde allotment olan bir güne kendiniz tıklayıp pencereyi açın v
 1. **Sütun formatı**: Tarihler üst satırlarda, altında her oda için doluluk satırları (ör. "2 Adult", "2 AD + 1 CHD (2-11,99)").
 2. **Tablo formatı**: Her satırda bir oda ve bir dönem bulunur. Sütunlar şunlardır: Room type, From, Till ve doluluk kodları
    (DBL, SNG, TRP, DBL+1CHD 0-2 ...). Hücrelerde "84,84" gibi metin ve "01.04.27" gibi tarihler olabilir.
-   Tablonun altındaki indirim (EB) tabloları dikkate alınmaz. Bu formatta Release ve Min Stay satırı yoksa yalnızca fiyatlar girilir.
+   Tablonun altındaki indirim (EB) tabloları dikkate alınmaz. **Release**, **Min Stay** (ya da **Nights**) ve **Max Stay**
+   sütunları doluysa bot bunları dönem dönem okur ("??" boş sayılır).
+
+**Excel'de Release / Min Stay yoksa:** Otomatik mod panelinde "Excel'de yok →" satırına gece/gün sayısını yazın
+(ör. Min Stay 3, Release 7). Bu değer Excel'deki tüm dönemlere girilir. Böyle bir Excel seçildiğinde bot 5 yerine
+15 saniye bekler; kutuya tıkladığınızda geri sayım durur. Değerleri yazdıktan sonra **Başlat**'a basın.
 
 Bot formatı kendisi tanır. **Yeni bir Excel seçildiğinde** eski plan ve eski ilerleme silinir; aynı adlı dosyayı
 düzeltip tekrar seçseniz de yeni dosya okunur. Excel okunamazsa eski plan kullanılmaz, hata gösterilir.
