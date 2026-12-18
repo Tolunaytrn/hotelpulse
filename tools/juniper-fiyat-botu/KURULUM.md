@@ -26,18 +26,24 @@ Güncelleme gelirse: klasördeki dosyaları yenileriyle değiştirip `chrome://e
 7. Kontrol edin → **Save changes** → ana sayfada **Confirm**.
 8. Sonraki dönem için Quick Rates Upload'u tekrar açıp 6. adımdan devam edin.
 
-## Excel'den Juniper'e eşleştirme
-Her dönemin iki sütunu vardır; bot kişi başı fiyatlar için **2. sütunu** kullanır.
+## Excel'den Juniper'e hesaplama
+Bot her dönemin **toplam oda fiyatlarını** okur (dönemin ilk sütunu) ve Juniper'e yazılacak farkları kendisi hesaplar.
+Excel'de fark sütunu olması gerekmez.
 
 | Juniper kutusu | Çift kişilik oda | SINGLE oda | Oda bazlı (aile) oda |
 |---|---|---|---|
-| unit | – | – | Double satırı, 1. sütun (yoksa ilk satır) |
-| adu | Double | Single | boş (turuncu) |
-| 3adu | Triple / 3 Adult | – | 3 Adult |
-| chA1 | 2 Adult + 1 CHD | Single + 1 CHD | 2 Adult + 1 CHD |
-| chA2 | 2 Adult + 2 CHD | Single + 2 CHD | 2 Adult + 2 CHD |
+| unit | – | – | 2 yetişkin toplamı (yoksa ilk satır) |
+| adu | Double ÷ 2 | Single | boş (turuncu) |
+| 3adu | Triple − Double | – | 3 Adult − 2 Adult |
+| chA1 / chB1 | (Double + 1 çocuk) − Double | (Single + 1 çocuk) − Single | (2 AD + 1 çocuk) − 2 AD |
+| chA2 / chB2 | (Double + 2 çocuk) − (Double + 1 çocuk) | (Single + 2 çocuk) − (Single + 1 çocuk) | aynı mantık |
 
-Excel'de 0 yazan hücre kutuya 0 olarak yazılır. Boş hücre kutuyu boş bırakır.
+**Çocuk yaş aralıkları** Juniper'deki kontrattan okunur (ör. A: 0-6, B: 7-11). Excel'deki satırın yaş aralığı
+etikette "(2-11,99)" ya da yanındaki hücrelerde "0-06,99" olarak yazabilir. "0-11,99" gibi iki aralığı da kapsayan
+yaş, ikisine de uyar.
+
+Renkler: yeşil = yazıldı, turuncu = Excel'de o doluluğun satırı yok (boş bırakıldı), kırmızı = çocuk fiyatı yetişkin
+kişi başı fiyattan yüksek çıktı (Excel formülünü kontrol edin).
 
 Odalar sıraya göre değil **isim benzerliğine** göre eşleşir (ör. "ASKA LARA RESORT & SPA MAIN BUILDING ECO ROOM" →
 "MAIN BUILDING ECONOMY ROOM" ve "SINGLE MAIN BUILDING ECONOMY ROOM"). Panelin altındaki **Oda eşleştirme** listesinden

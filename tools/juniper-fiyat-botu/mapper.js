@@ -1,6 +1,16 @@
 // Excel fiyat tablosunu okuma, oda eşleştirme ve kutu değerlerini hesaplama.
+//
+// Bot her dönem için Excel'deki TOPLAM oda fiyatlarını okur (dönemin ilk sütunu) ve
+// Juniper'e yazılacak değerleri bunlardan hesaplar (ilk Excel'deki formüllerin mantığı):
+//   adu   = Double ÷ 2            (SINGLE odada: Single)
+//   3adu  = Triple − Double       (4adu = 4 Adult − Triple ...)
+//   chX1  = (taban + 1 çocuk X) − taban
+//   chX2  = (taban + 2 çocuk X) − (taban + 1 çocuk X)
+//   unit  = oda bazlı odada tabanın toplam fiyatı
+// X = çocuğun yaş aralığı (A, B, ...), Juniper'in kontrat yaş aralıklarına göre bulunur.
 (function () {
   const JQR = (window.JQR = window.JQR || {});
+  JQR.PARSER_VERSION = 2;
 
   // ---------- Excel tablosu ----------
   const isDateSerial = (v) => typeof v === 'number' && v > 30000 && v < 80000;
@@ -10,30 +20,39 @@
     return { d: d.getUTCDate(), m: d.getUTCMonth() + 1, y: d.getUTCFullYear() };
   }
 
-  // Satır etiketini (Single, Double, 2 Adult + 1 CHD ...) kısa bir anahtara çevirir.
-  JQR.occKey = function (label) {
-    const t = String(label)
-      .toLowerCase()
-      .replace(/\([^)]*\)/g, '')
-      .replace(/[^a-z0-9+]/g, '');
-    const map = {
-      single: 'S', sgl: 'S', '1adult': 'S',
-      'single+1chd': 'S1C', 'sgl+1chd': 'S1C', '1adult+1chd': 'S1C',
-      'single+2chd': 'S2C', 'sgl+2chd': 'S2C', '1adult+2chd': 'S2C',
-      double: 'D', dbl: 'D', '2adult': 'D',
-      '2adult+1chd': 'D1C',
-      '2adult+2chd': 'D2C',
-      triple: 'T', tpl: 'T', '3adult': 'T',
-    };
-    return map[t] || null;
+  const RANGE_RE = /(\d{1,2}(?:[.,]\d+)?)\s*-\s*(\d{1,2}(?:[.,]\d+)?)/g;
+  function parseRanges(text) {
+    const out = [];
+    String(text || '').replace(RANGE_RE, (_, a, b) => {
+      out.push({ lo: parseFloat(a.replace(',', '.')), hi: parseFloat(b.replace(',', '.')) });
+      return _;
+    });
+    return out;
+  }
+
+  // "DOUBLE +1 chd", "2 Adult + 1 CHD (2-11,99)", "SINGLE", "3 AD" → {a, k, ranges}
+  JQR.parseOcc = function (label) {
+    const raw = String(label);
+    const l = raw.toLowerCase();
+    if (/^\s*(pp|max\b|day|release|min|calc|basis)/.test(l)) return null;
+    const noPar = l.replace(/\([^)]*\)/g, ' ');
+    let a = null;
+    if (/\b(single|sgl)\b/.test(noPar)) a = 1;
+    else if (/\b(double|dbl)\b/.test(noPar)) a = 2;
+    else if (/\b(triple|tpl|trpl)\b/.test(noPar)) a = 3;
+    else if (/\bquad\b/.test(noPar)) a = 4;
+    const ma = noPar.match(/(\d)\s*(adults?|adl|ad|pax|yeti[şs]kin)\b/);
+    if (ma) a = parseInt(ma[1], 10);
+    if (a === null) return null;
+    let k = 0;
+    const mk = noPar.match(/(\d)\s*(chd|child|children|ch|[çc]ocuk)\b/);
+    if (mk) k = parseInt(mk[1], 10);
+    else if (/\b(chd|child|[çc]ocuk)\b/.test(noPar)) k = 1;
+    return { a, k, ranges: parseRanges(raw) };
   };
 
-  JQR.OCC_LABEL = {
-    S: 'Single', S1C: 'Single + 1 CHD', S2C: 'Single + 2 CHD',
-    D: 'Double', D1C: '2 Adult + 1 CHD', D2C: '2 Adult + 2 CHD', T: 'Triple / 3 Adult',
-  };
-
-  // rows: [[...]] (0 tabanlı). Dönüş: { mealPlan, periods:[{start,end}], blocks:[{name, rows:{key:{label,b:[],c:[]}}, order:[]}] }
+  // rows: [[...]] (0 tabanlı)
+  // Dönüş: { version, mealPlan, periods:[{col,start,end}], blocks:[{name, hasSingle, rows:[{label,a,k,ranges,v:[]}]}] }
   JQR.parseRateSheet = function (rows) {
     let hdr = -1;
     let dateCols = [];
@@ -51,41 +70,39 @@
       start: serialToParts(rows[hdr][c]),
       end: serialToParts(rows[hdr + 1][c]),
     }));
-    const mealPlan = String((rows[hdr] || [])[0] || '').trim();
+    const firstCol = Math.min(...dateCols);
+    let mealPlan = String((rows[hdr] || [])[0] || '').trim();
 
     const blocks = [];
     let cur = null;
     for (let r = hdr + 2; r < rows.length; r++) {
       const row = rows[r] || [];
-      const label = String(row[0] == null ? '' : row[0]).trim();
-      const nums = (c) => (typeof row[c] === 'number' ? Math.round(row[c] * 100) / 100 : null);
-      const hasNums = periods.some((p) => nums(p.col) !== null || nums(p.col + 1) !== null);
+      const label = String(row[0] == null ? '' : row[0]).replace(/\s+/g, ' ').trim();
       if (!label) continue;
-      if (!hasNums) {
-        if (/^max\b/i.test(label)) continue;
-        if (/a[cç][iı]klama|^not(e|lar)|remark/i.test(label)) break;
-        cur = { name: label.replace(/\s+/g, ' '), rows: {}, order: [] };
-        blocks.push(cur);
+      if (/a[cç][iı]klama|^remarks?\b|^notes?\b/i.test(label)) break;
+      const num = (c) => (typeof row[c] === 'number' ? Math.round(row[c] * 100) / 100 : null);
+      const vals = periods.map((p) => num(p.col));
+      const hasNums = vals.some((v) => v !== null);
+      const occ = JQR.parseOcc(label);
+      if (occ && hasNums) {
+        if (!cur) continue;
+        // Yaş aralığı etiketin içinde değilse, etiket ile fiyatlar arasındaki hücrelere bak (ör. "0-06,99").
+        if (!occ.ranges.length) {
+          for (let c = 1; c < firstCol; c++) {
+            if (typeof row[c] === 'string') occ.ranges.push(...parseRanges(row[c]));
+          }
+        }
+        cur.rows.push({ label: label + (occ.ranges.length ? ' [' + occ.ranges.map((x) => x.lo + '-' + x.hi).join(' / ') + ']' : ''), ...occ, v: vals });
         continue;
       }
-      if (!cur) continue;
-      const key = JQR.occKey(label);
-      if (!key) continue;
-      const entry = {
-        label,
-        b: periods.map((p) => nums(p.col)),
-        c: periods.map((p) => nums(p.col + 1)),
-      };
-      const prev = cur.rows[key];
-      const filled = (e) => e.c.some((v) => v !== null);
-      if (!prev) {
-        cur.rows[key] = entry;
-        cur.order.push(key);
-      } else if (!filled(prev) && filled(entry)) {
-        cur.rows[key] = entry;
-      }
+      if (occ || /^\s*(pp|max\b|day|release|min|calc|basis|currency)/i.test(label)) continue;
+      if (/inclusive|board|pansiyon/i.test(label) && !hasNums && !blocks.length) { mealPlan = mealPlan || label; continue; }
+      cur = { name: label, rows: [] };
+      blocks.push(cur);
     }
-    return { mealPlan, periods, blocks: blocks.filter((b) => b.order.length) };
+    const good = blocks.filter((b) => b.rows.length);
+    good.forEach((b) => { b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0); });
+    return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good };
   };
 
   JQR.formatDate = function (parts, yearOverride) {
@@ -141,7 +158,7 @@
       const single = tk.includes('SINGLE');
       const rt = clean(tk.filter((t) => t !== 'SINGLE'));
       blocks.forEach((blk, bi) => {
-        if (single && !blk.rows.S) return;
+        if (single && !blk.hasSingle) return;
         const score = jaccard(rt, bClean[bi]);
         if (score >= 0.45) pairs.push({ ri, bi, single, score });
       });
@@ -171,7 +188,7 @@
       if (!rt.length) return;
       let best = null;
       blocks.forEach((blk, bi) => {
-        if (single && !blk.rows.S) return;
+        if (single && !blk.hasSingle) return;
         const B = new Set(bClean[bi]);
         const cover = rt.filter((t) => B.has(t)).length / rt.length;
         const score = jaccard(rt, bClean[bi]);
@@ -186,55 +203,126 @@
 
   JQR.isSingleRoom = (name) => JQR.tokens(name).includes('SINGLE');
 
-  // ---------- Kutu değerleri ----------
-  // Juniper kutu önekleri: '' = adu, Adi1 = 3adu, NA1 = chA1, NA2 = chA2, Habi = unit (oda fiyatı)
-  JQR.FIELD_LABEL = { '': 'adu', Adi1: '3adu', NA1: 'chA1', NA2: 'chA2', Habi: 'unit' };
+  // ---------- Çocuk yaş aralıkları ----------
+  // Juniper'in kontrat bilgisinden: [{band:'A', from, to}, {band:'B', ...}]
+  JQR.bandsFromJuniper = function (json) {
+    const bands = [];
+    try {
+      const j = JSON.parse(json);
+      const aFrom = j.childrenAgeAFromSpecified !== false && j.childrenAgeAFrom != null ? j.childrenAgeAFrom : 2;
+      if (j.childrenAgeATo != null && j.childrenAgeAToSpecified !== false) bands.push({ band: 'A', from: aFrom, to: j.childrenAgeATo });
+      if (j.childrenAgeBTo != null && j.childrenAgeBToSpecified) bands.push({ band: 'B', from: bands[0].to + 1, to: j.childrenAgeBTo });
+      if (j.childrenAgeCTo != null && j.childrenAgeCToSpecified) bands.push({ band: 'C', from: bands[1].to + 1, to: j.childrenAgeCTo });
+    } catch (e) { /* aşağıdaki varsayılan */ }
+    return bands.length ? bands : [{ band: 'A', from: 2, to: 11 }];
+  };
+
+  // Excel'deki yaş aralığı hangi Juniper aralığına düşüyor: 'A' | 'B' | ... | '*' (birden fazla) | null (bebek / dışarıda)
+  function bandOf(range, bands) {
+    const hit = bands.filter((b) => range.hi >= b.from && range.lo < b.to + 1);
+    if (!hit.length) return null;
+    return hit.length === 1 ? hit[0].band : '*';
+  }
+  function rowKids(row, bands) {
+    if (!row.k) return [];
+    const r = row.ranges.length ? row.ranges : [null];
+    const out = [];
+    for (let i = 0; i < row.k; i++) {
+      const rg = r[Math.min(i, r.length - 1)];
+      out.push(rg ? bandOf(rg, bands) : '*');
+    }
+    return out;
+  }
+
+  // a yetişkin + kids (ör. ['A','A']) için satırı bul. '*' her aralığa uyar; tam eşleşme tercih edilir.
+  function findRow(block, a, kids, bands) {
+    let best = null;
+    let bestExact = -1;
+    block.rows.forEach((row) => {
+      if (row.a !== a || row.k !== kids.length) return;
+      const rk = rowKids(row, bands);
+      let exact = 0;
+      for (let i = 0; i < kids.length; i++) {
+        if (rk[i] === kids[i]) exact++;
+        else if (rk[i] !== '*') return;
+      }
+      if (exact > bestExact) { best = row; bestExact = exact; }
+    });
+    return best;
+  }
+
+  JQR.fieldLabel = function (prefix) {
+    if (prefix === '') return 'adu';
+    if (prefix === 'Habi') return 'unit';
+    let m = prefix.match(/^Adi(\d)$/);
+    if (m) return (parseInt(m[1], 10) + 2) + 'adu';
+    m = prefix.match(/^N([A-Z])(\d)$/);
+    if (m) return 'ch' + m[1] + m[2];
+    return prefix;
+  };
+
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const occName = (a, kids) =>
+    a + ' yetişkin' + (kids.length ? ' + ' + kids.length + ' çocuk (' + kids.join(',') + ')' : '');
 
   // Dönüş: { [prefix]: {value:number|null, src:string} }
-  JQR.valuesFor = function (room, block, pIdx, prefixes) {
-    const out = {};
-    const get = (key, col) => {
-      const row = block.rows[key];
-      if (!row) return { value: null, src: 'Excel\'de "' + JQR.OCC_LABEL[key] + '" satırı yok' };
-      const v = row[col][pIdx];
-      return {
-        value: v,
-        src: row.label + ' → ' + (col === 'b' ? '1.' : '2.') + ' sütun' + (v === null ? ' (boş hücre)' : ''),
-      };
-    };
-    const none = (why) => ({ value: null, src: why });
+  JQR.valuesFor = function (room, block, pIdx, prefixes, bands) {
     const perRoom = prefixes.includes('Habi');
     const single = JQR.isSingleRoom(room.name);
+    const none = (why) => ({ value: null, src: why });
 
-    let rules;
-    if (perRoom) {
-      const base = block.rows.D ? 'D' : block.order[0];
-      const extra = (key) =>
-        key === base ? none('"' + JQR.OCC_LABEL[key] + '" oda fiyatına dahil') : get(key, 'c');
-      rules = {
-        Habi: () => get(base, 'b'),
-        '': () => none('Oda bazlı fiyatta adu için Excel karşılığı belirsiz'),
-        Adi1: () => extra('T'),
-        NA1: () => extra('D1C'),
-        NA2: () => extra('D2C'),
-      };
-    } else if (single) {
-      rules = {
-        '': () => get('S', 'c'),
-        Adi1: () => none('Single odada 3. yetişkin yok'),
-        NA1: () => get('S1C', 'c'),
-        NA2: () => get('S2C', 'c'),
-      };
-    } else {
-      rules = {
-        '': () => get('D', 'c'),
-        Adi1: () => get('T', 'c'),
-        NA1: () => get('D1C', 'c'),
-        NA2: () => get('D2C', 'c'),
-      };
+    const total = (a, kids) => {
+      const row = findRow(block, a, kids, bands);
+      if (!row) return { row: null, why: 'Excel\'de "' + occName(a, kids) + '" satırı yok' };
+      const v = row.v[pIdx];
+      if (v === null) return { row, why: '"' + row.label + '" bu dönemde boş' };
+      return { row, v };
+    };
+    const diff = (a1, k1, a0, k0) => {
+      const t1 = total(a1, k1);
+      if (t1.v == null) return none(t1.why);
+      const t0 = total(a0, k0);
+      if (t0.v == null) return none(t0.why);
+      if (t1.row === t0.row) return none('"' + t1.row.label + '" oda fiyatına dahil');
+      return { value: r2(t1.v - t0.v), src: t1.row.label + ' (' + t1.v + ') − ' + t0.row.label + ' (' + t0.v + ')' };
+    };
+
+    // Taban: SINGLE odada 1, diğerlerinde 2 yetişkin. Oda bazlıda 2 yetişkinlik satır yoksa ilk satır.
+    let baseA = single ? 1 : 2;
+    let baseKids = [];
+    if (perRoom && !findRow(block, 2, [], bands) && block.rows.length) {
+      baseA = block.rows[0].a;
+      baseKids = rowKids(block.rows[0], bands);
     }
+
+    const out = {};
     prefixes.forEach((p) => {
-      out[p] = rules[p] ? rules[p]() : none('Bu kutu türü bot tarafından tanınmıyor');
+      let m;
+      if (p === 'Habi') {
+        const t = total(baseA, baseKids);
+        out[p] = t.v == null ? none(t.why) : { value: t.v, src: t.row.label + ' (toplam)' };
+      } else if (p === '') {
+        if (perRoom) out[p] = none('Oda bazlı fiyatta adu için Excel karşılığı belirsiz');
+        else if (single) {
+          const t = total(1, []);
+          out[p] = t.v == null ? none(t.why) : { value: t.v, src: t.row.label };
+        } else {
+          const t = total(2, []);
+          out[p] = t.v == null ? none(t.why) : { value: r2(t.v / 2), src: t.row.label + ' (' + t.v + ') ÷ 2' };
+        }
+      } else if ((m = p.match(/^Adi(\d)$/))) {
+        const n = parseInt(m[1], 10);
+        out[p] = single ? none('Single odada ek yetişkin yok') : diff(2 + n, [], 1 + n, []);
+      } else if ((m = p.match(/^N([A-Z])(\d)$/))) {
+        const band = m[1];
+        const n = parseInt(m[2], 10);
+        // n. çocuk: (n çocuklu toplam) − (n−1 çocuklu toplam). Taban satırında zaten
+        // n çocuk varsa o çocuk oda fiyatına dahildir.
+        if (n <= baseKids.length) out[p] = none('Çocuk ' + n + ' oda fiyatına dahil (' + occName(baseA, baseKids) + ')');
+        else out[p] = diff(baseA, Array(n).fill(band), baseA, Array(n - 1).fill(band));
+      } else {
+        out[p] = none('Bu kutu türü bot tarafından tanınmıyor');
+      }
     });
     return out;
   };

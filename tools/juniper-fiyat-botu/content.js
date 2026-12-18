@@ -44,6 +44,10 @@
   const rooms = readRooms();
   const regimes = readRegimes();
   const fields = readFields();
+  const bands = JQR.bandsFromJuniper(
+    (document.getElementById('_ctl0_data_holder_mantPrecios1_hdEdadesNinos') || {}).value || ''
+  );
+  const bandText = bands.map((b) => b.band + ': ' + b.from + '-' + b.to).join(', ');
 
   // ---------- Kayıtlı durum ----------
   let state = { plan: null, settings: { year: '', dec: ',' }, filled: {}, overrides: {}, ui: { open: true } };
@@ -173,7 +177,8 @@
           ? el('div', { class: 'muted' },
               state.plan.fileName + ' — ' + sheet.parsed.periods.length + ' dönem, ' +
               sheet.parsed.blocks.length + ' oda bloğu' +
-              (sheet.parsed.mealPlan ? ' — ' + sheet.parsed.mealPlan : ''))
+              (sheet.parsed.mealPlan ? ' — ' + sheet.parsed.mealPlan : '') +
+              '. Çocuk yaş aralıkları (Juniper): ' + bandText)
           : el('div', { class: 'muted' }, 'Fiyatların olduğu .xlsx dosyasını seçin.')
       )
     );
@@ -270,7 +275,8 @@
     bd.append(
       el('div', { class: 'muted legend' }, 'Kutu renkleri:',
         el('span', { style: 'background:#2e7d32' }), 'Excel\'den yazıldı',
-        el('span', { style: 'background:#ef6c00' }), 'Excel\'de karşılığı yok (boş)'),
+        el('span', { style: 'background:#ef6c00' }), 'Excel\'de karşılığı yok (boş)',
+        el('span', { style: 'background:#c62828' }), 'şüpheli değer'),
       el('div', { class: 'muted' },
         'Doldurduktan sonra kutuları kontrol edin, Save changes\'e basın, ardından ana sayfada Confirm\'e basın. ' +
         'Sonraki dönem için Quick Rates Upload\'u tekrar açın; bot sıradaki dönemi seçili getirir.')
@@ -396,16 +402,18 @@
     let written = 0;
     let missing = 0;
     const skipped = [];
+    const suspicious = [];
     rooms.forEach((room) => {
       const rf = (fields[room.id] || {})[reg];
       if (!rf) return;
       const bi = map[room.id].block;
       if (bi === null) { skipped.push(room.name); return; }
       if (!room.checkbox.checked) room.checkbox.click();
-      const vals = JQR.valuesFor(room, parsed.blocks[bi], pIdx, Object.keys(rf));
+      const vals = JQR.valuesFor(room, parsed.blocks[bi], pIdx, Object.keys(rf), bands);
+      const adu = vals[''] && vals[''].value;
       Object.entries(vals).forEach(([prefix, v]) => {
         const input = rf[prefix];
-        const lbl = JQR.FIELD_LABEL[prefix] || prefix;
+        const lbl = JQR.fieldLabel(prefix);
         if (v.value === null) {
           setValue(input, '');
           mark(input, '#ef6c00', lbl + ': boş bırakıldı — ' + v.src);
@@ -414,6 +422,10 @@
           setValue(input, JQR.formatPrice(v.value, state.settings.dec));
           mark(input, '#2e7d32', lbl + ' = ' + v.value + ' — ' + parsed.blocks[bi].name + ' / ' + v.src);
           written++;
+          if (/^N[A-Z]\d$/.test(prefix) && adu != null && v.value > adu) {
+            suspicious.push(room.name + ' — ' + lbl + ' = ' + v.value + ' (yetişkin kişi başı ' + adu + ')');
+            mark(input, '#c62828', lbl + ' = ' + v.value + ' — ÇOCUK FİYATI YETİŞKİNDEN YÜKSEK, Excel\'i kontrol edin — ' + v.src);
+          }
         }
       });
     });
@@ -425,6 +437,7 @@
     let text = 'Dönem ' + (pIdx + 1) + ': ' + ini + ' – ' + fin + ' eklendi.\n' +
       written + ' kutu dolduruldu (yeşil)' + (missing ? ', ' + missing + ' kutu boş bırakıldı (turuncu)' : '') + '.';
     if (dr.fallback) warnings.push('Tarih listesi ekranda görünmeyebilir ama forma yazıldı. Tarih kısmını kontrol edin.');
+    if (suspicious.length) warnings.push('Çocuk fiyatı yetişkin kişi başı fiyattan yüksek çıkan kutular (kırmızı). Excel formülünü kontrol edin:\n• ' + suspicious.join('\n• '));
     if (skipped.length) warnings.push('Excel karşılığı olmadığı için dokunulmayan odalar:\n• ' + skipped.join('\n• '));
     if (warnings.length) text += '\n\n' + warnings.join('\n\n');
     text += '\n\nKutunun üzerine gelince değerin Excel\'de nereden alındığı görünür.';
@@ -434,7 +447,8 @@
 
   // ---------- Başlat ----------
   store.get(['jqr_plan', 'jqr_settings', 'jqr_filled', 'jqr_overrides', 'jqr_ui']).then((s) => {
-    if (s.jqr_plan) state.plan = s.jqr_plan;
+    if (s.jqr_plan && s.jqr_plan.sheets.every((x) => x.parsed && x.parsed.version === JQR.PARSER_VERSION)) state.plan = s.jqr_plan;
+    else if (s.jqr_plan) message = { type: 'warn', text: 'Bot güncellendi. Excel dosyasını bir kez daha seçin.' };
     if (s.jqr_settings) state.settings = Object.assign(state.settings, s.jqr_settings);
     if (s.jqr_filled) state.filled = s.jqr_filled;
     if (s.jqr_overrides) state.overrides = s.jqr_overrides;
