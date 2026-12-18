@@ -16,7 +16,7 @@
     plan: null,
     settings: { year: '', dec: ',' },
     bounds: {},
-    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: true, every: 3 },
+    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: false, every: 3, v: 2 },
     arun: null, // { planKey, steps, idx, log:[], status }
     aui: { open: true },
   };
@@ -190,6 +190,8 @@
     if (r.suspicious && r.suspicious.length) info += ', şüpheli: ' + r.suspicious.length;
     log('  ' + info);
     if (r.written === 0) fail('Hiç fiyat yazılmadı. Oda eşleştirmesini Quick Rates panelinden kontrol edin.');
+    step.rooms = r.roomIds || [];
+    log('  Tarih: ' + r.ini + ' – ' + r.fin + (r.fallback ? ' (yedek yolla yazıldı)' : ''));
 
     if (isFirst && state.aopt.check) {
       log('  Kontrol için durdu. Quick Rates penceresindeki kutuları kontrol edin, sonra "Devam et"e basın.');
@@ -235,6 +237,71 @@
     if (r.skipped) log('  Bekleyen işlem yok.');
     else log('  ' + r.before + ' işlem onaylandı.' + (r.texts && r.texts.length ? ' ' + r.texts[r.texts.length - 1] : ''));
     await sleep(1500);
+  }
+
+  // ---------- Takvimden fiyat kontrolü ----------
+  function daysOf(p0, p1) {
+    const out = [];
+    const d = new Date(Date.UTC(p0.y, p0.m - 1, p0.d));
+    const end = Date.UTC(p1.y, p1.m - 1, p1.d);
+    while (d.getTime() <= end && out.length < 800) {
+      out.push({ d: d.getUTCDate(), m: d.getUTCMonth() + 1, y: d.getUTCFullYear() });
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+    return out;
+  }
+  function withYear(p) {
+    const y = parseInt(state.settings.year, 10);
+    return y ? { d: p.d, m: p.m, y } : p;
+  }
+  async function verifyPrices(run0) {
+    // Confirm sonrası takvim yeniden yükleniyor: hücreler gelene kadar bekle.
+    await sleep(2000);
+    await waitFor(async () => {
+      const st = await callMain('state');
+      return st.ok && !st.msg && document.querySelector('div[id^="ta_"]');
+    }, 90000);
+    await sleep(1500);
+    const sh = sheet();
+    const rooms = new Set();
+    run0.steps.forEach((x) => { if (x.type === 'price' && x.rooms) x.rooms.forEach((r) => rooms.add(String(r))); });
+    // Takvimde hiç değeri görünmeyen oda yanlış alarm vermesin.
+    const shown = [...rooms].filter((r) => Array.from(document.querySelectorAll('div[id^="ta_' + r + '_"]')).some((c) => c.textContent.trim()));
+    const cell = (r, p) => document.getElementById('ta_' + r + '_' + p.d + '_' + p.m + '_' + p.y);
+    const missing = [];
+    let unchecked = 0;
+    const covered = new Set();
+    sh.periods.forEach((per, i) => {
+      const days = [];
+      daysOf(withYear(per.start), withYear(per.end)).forEach((p) => {
+        covered.add(p.d + '/' + p.m + '/' + p.y);
+        let seen = false;
+        let empty = false;
+        shown.forEach((r) => {
+          const c = cell(r, p);
+          if (!c) return;
+          seen = true;
+          if (!c.textContent.trim()) empty = true;
+        });
+        if (!seen) unchecked++;
+        else if (empty) days.push(p.d + '/' + p.m);
+      });
+      if (days.length) {
+        const y = state.settings.year;
+        missing.push({ period: i, days, label: 'Dönem ' + (i + 1) + ' (' + JQR.formatDate(per.start, y) + ' – ' + JQR.formatDate(per.end, y) + ')' });
+      }
+    });
+    // Kontrat içinde Excel'de karşılığı olmayan günler (sadece bilgi)
+    const gaps = [];
+    const b = state.bounds[contractKey];
+    const m0 = b && String(b.min).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const m1 = b && String(b.max).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m0 && m1) {
+      daysOf({ y: +m0[1], m: +m0[2], d: +m0[3] }, { y: +m1[1], m: +m1[2], d: +m1[3] }).forEach((p) => {
+        if (!covered.has(p.d + '/' + p.m + '/' + p.y)) gaps.push(p.d + '/' + p.m);
+      });
+    }
+    return { missing, unchecked, gaps: gaps.length > 20 ? gaps.slice(0, 20).concat(['… (' + gaps.length + ' gün)']) : gaps };
   }
 
   // ---------- Çalıştırma ----------
@@ -285,9 +352,44 @@
         }
         await save(['arun']);
       }
+      // Takvimden fiyat kontrolü: boş kalan günler varsa o dönemleri tekrar gir (en fazla 2 kez).
+      let report = null;
+      for (;;) {
+        if (!run0.steps.some((x) => x.type === 'price' && x.rooms && x.rooms.length)) break;
+        log('• Takvimde fiyat kontrolü');
+        report = await verifyPrices(run0);
+        if (!report.missing.length) { log('  ✓ tüm günlerde fiyat var' + (report.unchecked ? ' (' + report.unchecked + ' gün takvimde görünmediği için kontrol edilemedi)' : '')); break; }
+        report.missing.forEach((m) => log('  ✖ ' + m.label + ': ' + m.days.length + ' gün boş (' + m.days.slice(0, 4).join(', ') + (m.days.length > 4 ? '…' : '') + ')'));
+        if ((run0.retry || 0) >= 2) break;
+        run0.retry = (run0.retry || 0) + 1;
+        log('  Boş dönemler tekrar giriliyor (' + run0.retry + '. deneme)…');
+        report.missing.forEach((m) => run0.steps.push({ type: 'price', period: m.period, label: 'Tekrar ' + m.label }));
+        run0.steps.push({ type: 'confirm', label: 'Confirm' });
+        await save(['arun']);
+        while (run0.idx < run0.steps.length) {
+          if (stopReq) fail('Durduruldu.');
+          const step = run0.steps[run0.idx];
+          log('• ' + step.label);
+          if (step.type === 'price') await stepPrice(step, false);
+          else await stepConfirm();
+          log('  ✓ tamam');
+          run0.idx++;
+          await save(['arun']);
+        }
+      }
       run0.status = 'done';
-      log('■ Hepsi bitti ve onaylandı.');
-      message = { type: 'ok', text: 'Tüm adımlar tamamlandı ve Confirm edildi. Takvimden kontrol edin.' };
+      if (report && report.missing.length) {
+        log('■ Bitti, ama bazı günler hâlâ boş.');
+        message = { type: 'err', text: 'Her şey girildi ve onaylandı, ancak takvimde şu günler hâlâ fiyatsız:\n' +
+          report.missing.map((m) => '• ' + m.label + ': ' + m.days.join(', ')).join('\n') +
+          '\n\nBu dönemleri Quick Rates penceresinden elle kontrol edin.' };
+      } else {
+        log('■ Hepsi bitti, onaylandı ve takvimden kontrol edildi.');
+        message = { type: 'ok', text: 'Tüm adımlar tamamlandı, Confirm edildi ve takvimde her günün fiyatı kontrol edildi.' };
+      }
+      if (report && report.gaps.length) {
+        message.text += '\n\nExcel\'de hiçbir döneme girmeyen kontrat günleri: ' + report.gaps.join(', ') + '. Bu günler için Excel\'de fiyat yok.';
+      }
     } catch (e) {
       run0.status = 'stopped';
       const t = String(e && e.message ? e.message : e);
@@ -377,7 +479,7 @@
     bd.append(el('div', { class: 'row' },
       el('label', null, 'Yıl:'),
       el('input', { type: 'text', size: 6, placeholder: 'Excel\'deki', value: y, disabled: running,
-        on: { change: (e) => { state.settings.year = e.target.value.replace(/\D/g, '').slice(0, 4); save(['settings']); render(); } } }),
+        on: { change: (e) => { state.settings.year = e.target.value.replace(/\D/g, '').slice(0, 4); save(['settings']); if (autoTimer) scheduleAutoStart(); render(); } } }),
       el('span', { class: 'muted' }, 'Boş = Excel\'deki yıl')));
 
     // Analiz özeti
@@ -405,7 +507,7 @@
         el('input', { type: 'text', size: 2, value: String(state.aopt.every), disabled: running,
           on: { change: (e) => { const n = parseInt(e.target.value, 10); state.aopt.every = n > 0 ? n : 0; save(['aopt']); render(); } } }),
         el('span', null, 'işlemde bir Confirm (0 = sadece en sonda)')),
-      opt('check', 'İlk dönemi kaydetmeden önce durup kontrol ettir')));
+      opt('check', 'İlk dönemi kaydetmeden önce durup kontrol ettir (isteğe bağlı)')));
 
     const ar = state.arun && state.arun.planKey === planKey() ? state.arun : null;
     const canResume = ar && ar.status !== 'done' && ar.idx < ar.steps.length && !running;
@@ -415,13 +517,16 @@
       btns.append(el('button', { class: 'btn red', on: { click: () => { stopReq = true; if (waitingCheck) waitingCheck(); render(); } } }, stopReq ? 'Durduruluyor…' : 'Durdur'));
     } else {
       btns.append(el('button', { class: 'btn', on: { click: () => {
-        const n = buildSteps().length;
-        if (!n) return;
-        if (window.confirm('Bot ' + (n - 1) + ' işlemi girip en sonda Confirm\'e basacak. Başlatılsın mı?')) run(false);
+        cancelAutoStart();
+        run(false);
       } } }, 'Başlat'));
       if (canResume) btns.append(el('button', { class: 'btn sec', on: { click: () => run(true) } }, 'Kaldığı yerden devam (' + (ar.idx + 1) + '/' + ar.steps.length + ')'));
     }
     bd.append(btns);
+    if (autoTimer) {
+      bd.append(el('div', { class: 'msg ok' }, 'Bot ' + autoLeft + ' saniye içinde kendiliğinden başlıyor: fiyatlar, Min Stay, Release ve Confirm. ',
+        el('button', { class: 'btn sec', on: { click: () => { cancelAutoStart(); message = { type: 'warn', text: 'Otomatik başlatma iptal edildi. "Başlat" ile elle başlatabilirsiniz.' }; render(); } } }, 'İptal')));
+    }
     if (running && waitingCheck) {
       bd.append(el('div', { class: 'msg warn' }, 'İlk dönem dolduruldu, henüz kaydedilmedi. Quick Rates penceresindeki kutuları ve oda eşleştirmesini kontrol edin. Düzeltme yaparsanız "Devam et"e basın; bot kaydedip kalan her şeyi yapar.'));
     }
@@ -433,6 +538,25 @@
       if (keepScroll !== false) setTimeout(() => { lg.scrollTop = lg.scrollHeight; }, 0);
     }
     bd.append(el('div', { class: 'credit' }, 'Made by Tolunay Turan'));
+  }
+
+  // Excel seçilince birkaç saniye sonra kendiliğinden başlar (iptal edilebilir).
+  let autoTimer = null;
+  let autoLeft = 0;
+  function cancelAutoStart() {
+    if (autoTimer) clearInterval(autoTimer);
+    autoTimer = null;
+    autoLeft = 0;
+  }
+  function scheduleAutoStart() {
+    cancelAutoStart();
+    if (running || !buildSteps().length) return;
+    autoLeft = 5;
+    autoTimer = setInterval(() => {
+      autoLeft--;
+      if (autoLeft <= 0) { cancelAutoStart(); run(false); return; }
+      render();
+    }, 1000);
   }
 
   async function loadExcel(f) {
@@ -454,7 +578,8 @@
       if (!sheets.length) throw new Error('Fiyat tablosu okunamadı.\n' + errors.join('\n'));
       state.plan = { fileName: f.name, sheets, sheetIdx: 0 };
       await save(['plan']);
-      message = { type: 'ok', text: 'Excel analiz edildi. Ayarları kontrol edip "Başlat"a basın.' };
+      message = { type: 'ok', text: 'Excel analiz edildi.' };
+      scheduleAutoStart();
     } catch (e) {
       message = { type: 'err', text: 'Excel okunamadı: ' + e.message };
     }
@@ -469,7 +594,11 @@
     }
     if (s.jqr_settings) state.settings = Object.assign(state.settings, s.jqr_settings);
     if (s.jqr_bounds) state.bounds = s.jqr_bounds;
-    if (s.jqr_aopt) state.aopt = Object.assign(state.aopt, s.jqr_aopt);
+    if (s.jqr_aopt) {
+      const v2 = s.jqr_aopt.v === 2;
+      state.aopt = Object.assign(state.aopt, s.jqr_aopt);
+      if (!v2) { state.aopt.check = false; state.aopt.v = 2; save(['aopt']); }
+    }
     if (s.jqr_arun && !running) state.arun = s.jqr_arun;
     if (s.jqr_aui) state.aui = Object.assign(state.aui, s.jqr_aui);
   }

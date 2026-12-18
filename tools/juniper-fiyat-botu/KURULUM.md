@@ -18,20 +18,20 @@ Güncelleme gelirse: klasördeki dosyaları yenileriyle değiştirip `chrome://e
 Takvim sayfasında (Accommodation search) sağ üstte **Juniper Otomatik Mod** paneli çıkar.
 
 1. Oteli ve kontratı seçip **Search** yapın. Takvim kontrat başlangıç ayından başlamalı.
-2. Panelde **Excel**'i seçin. Bot dönemleri, Min Stay ve Release değerlerini analiz edip özetini gösterir.
-3. **Yıl**'ı kontrol edin; test oteli için `2027` yazın.
-4. Yapılacakları işaretleyin ve **Başlat**'a basın. Bot şu sırayla çalışır:
+2. Panelde **Excel**'i seçin. Başka bir şey yapmanız gerekmez.
+   Bot Excel'i analiz eder ve 5 saniye sonra kendiliğinden başlar. Bu sürede **İptal**'e basabilir ya da **Yıl**'ı değiştirebilirsiniz.
+3. Bot şu sırayla çalışır:
    1. **Fiyatlar:** her dönem için Quick Rates Upload'u açar, doldurur ve Save changes'e basar.
    2. **Min Stay:** Restrictions penceresini açar, doldurur ve Add and close'a basar.
    3. **Release:** Release penceresini açar, doldurur ve Add and close'a basar.
-   4. **Confirm:** varsayılan olarak her 3 işlemde bir ve en sonda Confirm'e basar. Bekleyen liste büyüyünce Juniper yavaşladığı için böyle.
-      Sayıyı panelden değiştirebilirsiniz (0 = sadece en sonda). Juniper "çok fazla bekleyen değişiklik" uyarısı verirse de araya Confirm girer.
-5. "İlk dönemi kaydetmeden önce durup kontrol ettir" işaretliyse (varsayılan), bot ilk dönemi doldurup durur.
-   Quick Rates penceresindeki kutuları ve oda eşleştirmesini kontrol edin, sonra **Devam et**'e basın. Kalan her şeyi bot yapar.
-6. **Durdur** ile istediğiniz an durdurabilirsiniz. Bir hata olursa bot durur ve nedenini yazar.
+   4. **Confirm:** her 3 işlemde bir ve en sonda Confirm'e basar. Sayıyı panelden değiştirebilirsiniz (0 = sadece en sonda).
+   5. **Kontrol:** en sonda takvimdeki fiyat hücrelerini gün gün kontrol eder.
+      Boş kalan dönem varsa o dönemi tekrar girip onaylar (en fazla 2 deneme). Hâlâ boş gün kalırsa tarihleri listeler.
+4. **Durdur** ile istediğiniz an durdurabilirsiniz. Bir hata olursa bot durur ve nedenini yazar.
    Sorunu giderip **Kaldığı yerden devam**'a basın.
 
 Bot her adımdan sonra işlemin "Actions pending to confirm" listesine eklendiğini kontrol eder. Eklenmediyse durur.
+İlk dönemde durup kontrol ettirmek isterseniz paneldeki "İlk dönemi kaydetmeden önce durup kontrol ettir" kutusunu işaretleyin.
 Oda eşleştirmesi Quick Rates penceresindeki **Juniper Fiyat Botu** panelinden düzeltilir; düzeltme hatırlanır.
 
 ## Elle kullanım (tek dönem)

@@ -509,6 +509,7 @@
     const map = mapping();
     let written = 0;
     let missing = 0;
+    const roomIds = [];
     const skipped = [];
     const suspicious = [];
     rooms.forEach((room) => {
@@ -528,6 +529,7 @@
           missing++;
         } else {
           setValue(input, JQR.formatPrice(v.value, state.settings.dec));
+          if (!roomIds.includes(room.id)) roomIds.push(room.id);
           mark(input, '#2e7d32', lbl + ' = ' + v.value + ' — ' + parsed.blocks[bi].name + ' / ' + v.src);
           written++;
           if (/^N[A-Z]\d$/.test(prefix) && adu != null && v.value > adu) {
@@ -551,7 +553,7 @@
     text += '\n\nKutunun üzerine gelince değerin Excel\'de nereden alındığı görünür.';
     message = { type: warnings.length || missing ? 'warn' : 'ok', text };
     render();
-    return { ok: true, ini, fin, written, missing, skipped, suspicious, warnings, fallback: !!dr.fallback };
+    return { ok: true, ini, fin, written, missing, skipped, suspicious, warnings, roomIds, fallback: !!dr.fallback };
   }
 
   // ---------- Otomatik mod (takvim sayfasındaki yönetici panelden gelen komutlar) ----------

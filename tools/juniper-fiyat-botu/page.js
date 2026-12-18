@@ -22,6 +22,13 @@
       } catch (e) {
         /* tarih listesi kayda girdi, sadece ekrandaki gösterim yenilenemedi */
       }
+      // Haftanın tüm günleri işaretli olsun (biri kapalıysa o günler atlanır).
+      ['l1', 'm1', 'x1', 'j1', 'v1', 's1', 'd1'].forEach((id) => {
+        const c = window.Ext && window.Ext.getCmp ? window.Ext.getCmp(id) : null;
+        const el = document.getElementById(id);
+        if (c && typeof c.setValue === 'function') { if (!c.checked) c.setValue(true); }
+        else if (el && !el.checked) el.checked = true;
+      });
       reply(true);
     } catch (e) {
       reply(false, String(e && e.message ? e.message : e));
