@@ -90,6 +90,8 @@
     td:first-child{width:52%}
     td select{width:100%}
     .tag{font-size:10px;color:#5b6475}
+    .hd .by{display:block;font-weight:400;font-size:10px;opacity:.85}
+    .credit{text-align:right;font-size:10px;color:#5b6475;border-top:1px solid #e3e7ee;padding-top:6px}
     .legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px -1px 8px}
   `;
 
@@ -159,7 +161,7 @@
     root.append(box);
     box.append(
       el('div', { class: 'hd', on: { click: () => { state.ui.open = !state.ui.open; save(['ui']); render(); } } },
-        el('b', {}, 'Juniper Fiyat Botu'),
+        el('b', {}, 'Juniper Fiyat Botu', el('span', { class: 'by' }, 'Made by Tolunay Turan')),
         el('span', {}, state.ui.open ? '–' : '+'))
     );
     if (!state.ui.open) return;
@@ -279,7 +281,8 @@
         el('span', { style: 'background:#c62828' }), 'şüpheli değer'),
       el('div', { class: 'muted' },
         'Doldurduktan sonra kutuları kontrol edin, Save changes\'e basın, ardından ana sayfada Confirm\'e basın. ' +
-        'Sonraki dönem için Quick Rates Upload\'u tekrar açın; bot sıradaki dönemi seçili getirir.')
+        'Sonraki dönem için Quick Rates Upload\'u tekrar açın; bot sıradaki dönemi seçili getirir.'),
+      el('div', { class: 'credit' }, 'Made by Tolunay Turan')
     );
   }
 

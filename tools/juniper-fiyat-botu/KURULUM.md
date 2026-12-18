@@ -1,5 +1,7 @@
 # Juniper Fiyat Botu – Kurulum ve Kullanım
 
+*Made by Tolunay Turan*
+
 Excel'deki kontrat fiyatlarını Juniper Extranet'teki **Quick Rates Upload** penceresine işleyen Chrome eklentisi.
 Girişi siz yaparsınız; bot sadece açık olan pencereyi doldurur. Şifre istemez, hiçbir yere veri göndermez.
 
