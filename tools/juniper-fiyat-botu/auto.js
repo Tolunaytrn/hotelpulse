@@ -1,0 +1,474 @@
+// Takvim sayfasına (Accommodation search) "Otomatik mod" panelini ekler.
+// Excel'i analiz eder; sırayla tüm dönemlerin fiyatlarını (Quick Rates Upload → doldur → Save changes),
+// sonra Min Stay ve Release'i (pencereyi aç → doldur → Add and close) girer, en sonda Confirm'e basar.
+(function () {
+  const JQR = window.JQR;
+  if (!document.querySelector('script[src*="tabs_release"]')) return; // takvim sayfası değil
+  if (window.__jqrAutoLoaded) return;
+  window.__jqrAutoLoaded = true;
+
+  const store = chrome.storage.local;
+  const params = new URLSearchParams(location.search);
+  const contractKey = ((params.get('alojamiento') || '') + ':' + (params.get('idcco') || params.get('idCCo') || '')).toLowerCase();
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  let state = {
+    plan: null,
+    settings: { year: '', dec: ',' },
+    bounds: {},
+    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: true },
+    arun: null, // { planKey, steps, idx, log:[], status }
+    aui: { open: true },
+  };
+  let running = false;
+  let stopReq = false;
+  let waitingCheck = null; // resolve fonksiyonu
+  let message = null;
+
+  function save(keys) {
+    const o = {};
+    keys.forEach((k) => { o['jqr_' + k] = state[k]; });
+    return store.set(o);
+  }
+  function sheet() {
+    const p = state.plan;
+    return p ? p.sheets[p.sheetIdx || 0].parsed : null;
+  }
+  function planKey() {
+    const p = state.plan;
+    return p ? p.fileName + '#' + (p.sheetIdx || 0) : '';
+  }
+  function contractStart() {
+    const b = state.bounds[contractKey];
+    const m = b && String(b.min).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? +m[3] + '/' + +m[2] + '/' + m[1] : '';
+  }
+
+  // ---------- Adımlar ----------
+  const KIND_TITLE = { release: 'Release', minStay: 'Min Stay', maxStay: 'Max Stay' };
+  function buildSteps() {
+    const sh = sheet();
+    const y = state.settings.year;
+    const o = state.aopt;
+    const steps = [];
+    if (o.prices) {
+      sh.periods.forEach((p, i) => steps.push({
+        type: 'price', period: i,
+        label: 'Fiyat ' + (i + 1) + '/' + sh.periods.length + ': ' + JQR.formatDate(p.start, y) + ' – ' + JQR.formatDate(p.end, y),
+      }));
+    }
+    ['minStay', 'maxStay', 'release'].forEach((k) => {
+      if (!o[k]) return;
+      JQR.restrGroups(sh, k).forEach((g) => {
+        const ini = JQR.formatDate(g.start, y);
+        const fin = JQR.formatDate(g.end, y);
+        steps.push({ type: 'restr', kind: k, ini, fin, value: g.value, label: KIND_TITLE[k] + ' ' + g.value + ' gece: ' + ini + ' – ' + fin });
+      });
+    });
+    if (steps.length) steps.push({ type: 'confirm', label: 'Confirm' });
+    return steps;
+  }
+
+  // ---------- Sayfa ile haberleşme ----------
+  function callMain(kind, args, timeout) {
+    return new Promise((resolve) => {
+      const id = Math.random().toString(36).slice(2);
+      const onMsg = (ev) => {
+        if (ev.source !== window || !ev.data || ev.data.__jqr !== 'restr-res' || ev.data.id !== id) return;
+        window.removeEventListener('message', onMsg);
+        clearTimeout(t);
+        resolve(ev.data);
+      };
+      const t = setTimeout(() => {
+        window.removeEventListener('message', onMsg);
+        resolve({ ok: false, error: 'Sayfa yanıt vermedi.' });
+      }, timeout || 30000);
+      window.addEventListener('message', onMsg);
+      window.postMessage({ __jqr: 'restr-req', id, kind, args: args || {} }, location.origin);
+    });
+  }
+  function qrFrame() {
+    return Array.from(document.querySelectorAll('iframe')).find((f) => /tarifaLibre\.aspx/i.test(f.src || '') && (f.offsetWidth || f.offsetHeight)) || null;
+  }
+  function callQr(frame, cmd, extra, timeout) {
+    return new Promise((resolve) => {
+      const id = Math.random().toString(36).slice(2);
+      const onMsg = (ev) => {
+        if (ev.source !== frame.contentWindow || !ev.data || ev.data.__jqr !== 'auto-res' || ev.data.id !== id) return;
+        window.removeEventListener('message', onMsg);
+        clearTimeout(t);
+        resolve(ev.data);
+      };
+      const t = setTimeout(() => {
+        window.removeEventListener('message', onMsg);
+        resolve({ ok: false, error: 'timeout' });
+      }, timeout || 3000);
+      window.addEventListener('message', onMsg);
+      frame.contentWindow.postMessage({ __jqr: 'auto', id, cmd, ...(extra || {}) }, location.origin);
+    });
+  }
+  function click(el) {
+    ['mousedown', 'mouseup', 'click'].forEach((t) => el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
+  }
+  async function waitFor(fn, ms) {
+    const end = Date.now() + ms;
+    for (;;) {
+      if (stopReq) throw new Error('Durduruldu.');
+      let v = null;
+      try { v = await fn(); } catch (e) { v = null; }
+      if (v) return v;
+      if (Date.now() > end) return null;
+      await sleep(300);
+    }
+  }
+  function fail(text) {
+    throw new Error(text);
+  }
+  async function pending() {
+    const r = await callMain('state');
+    return r.ok ? r.pending : -1;
+  }
+  // Açık mesaj kutusu varsa: hata ise dur, değilse OK'a bas.
+  async function closeMsg(context) {
+    const r = await callMain('state');
+    const m = r.ok && r.msg;
+    if (!m || !m.buttons.length) return null;
+    if (m.error) {
+      await callMain('msgOk');
+      fail(context + ': ' + m.text);
+    }
+    await callMain('msgOk');
+    return m.text;
+  }
+
+  // ---------- Adım çalıştırıcılar ----------
+  async function openQr() {
+    let frame = qrFrame();
+    if (!frame) {
+      const btn = document.querySelector('#tarifasRapidas button');
+      if (!btn) fail('"Quick Rates Upload" düğmesi bulunamadı. Takvimde Search yapılmış olmalı.');
+      click(btn);
+    }
+    let blockMsg = null;
+    const ready = await waitFor(async () => {
+      const f = qrFrame();
+      if (!f) {
+        // Pencere yerine bir uyarı çıktıysa (ör. çok fazla bekleyen değişiklik) bekleme.
+        const st = await callMain('state');
+        if (st.ok && st.msg && st.msg.buttons.length) { blockMsg = st.msg; return true; }
+        return null;
+      }
+      const p = await callQr(f, 'ping', null, 1000);
+      return p.ok ? f : null;
+    }, 30000);
+    if (blockMsg) return { blockMsg };
+    if (!ready) fail('Quick Rates Upload penceresi açılmadı.');
+    return { frame: ready };
+  }
+
+  async function stepPrice(step, isFirst) {
+    await closeMsg('Önceki mesaj');
+    let o = await openQr();
+    if (o.blockMsg) {
+      // Juniper bekleyen değişiklik sınırına ulaşıldığını söylüyorsa: önce Confirm, sonra tekrar dene.
+      log('  Juniper uyarısı: ' + o.blockMsg.text);
+      await callMain('msgOk');
+      if ((await pending()) > 0) {
+        log('  Önce bekleyen işlemler onaylanıyor…');
+        await stepConfirm();
+        o = await openQr();
+      }
+      if (o.blockMsg) { await callMain('msgOk'); fail('Quick Rates açılamadı: ' + o.blockMsg.text); }
+    }
+    let frame = o.frame;
+
+    const r = await callQr(frame, 'fill', { period: step.period }, 20000);
+    if (!r.ok) fail(r.error === 'timeout' ? 'Fiyatlar doldurulamadı (yanıt yok).' : r.error);
+    let info = r.written + ' kutu yazıldı';
+    if (r.missing) info += ', ' + r.missing + ' boş';
+    if (r.skipped && r.skipped.length) info += ', eşleşmeyen oda: ' + r.skipped.length;
+    if (r.suspicious && r.suspicious.length) info += ', şüpheli: ' + r.suspicious.length;
+    log('  ' + info);
+    if (r.written === 0) fail('Hiç fiyat yazılmadı. Oda eşleştirmesini Quick Rates panelinden kontrol edin.');
+
+    if (isFirst && state.aopt.check) {
+      log('  Kontrol için durdu. Quick Rates penceresindeki kutuları kontrol edin, sonra "Devam et"e basın.');
+      await new Promise((resolve) => { waitingCheck = resolve; render(); });
+      waitingCheck = null;
+      if (stopReq) fail('Durduruldu.');
+      frame = qrFrame();
+      if (!frame) fail('Quick Rates penceresi kapatılmış. "Kaldığı yerden devam" ile bu dönemi tekrar doldurun.');
+    }
+
+    const before = await pending();
+    const saveBtn = frame.contentDocument.getElementById('_ctl0_data_holder_guardar');
+    if (!saveBtn) fail('"Save changes" düğmesi bulunamadı.');
+    saveBtn.click();
+    const closed = await waitFor(() => !qrFrame(), 45000);
+    if (!closed) fail('Save changes sonrası Quick Rates penceresi kapanmadı. Penceredeki uyarıyı kontrol edin.');
+    await waitFor(async () => { const s = await callMain('state'); return s.ok && s.msg && s.msg.buttons.length; }, 5000);
+    const txt = await closeMsg('Kayıt');
+    if (txt) log('  ' + txt);
+    const after = await waitFor(async () => { const n = await pending(); return n > before ? n : null; }, 5000);
+    if (!after) fail('Kayıt bekleyen işlemlere eklenmedi (önce ' + before + ', sonra ' + (await pending()) + ').');
+  }
+
+  async function stepRestr(step) {
+    await closeMsg('Önceki mesaj');
+    const before = await pending();
+    const r = await callMain(step.kind, { ini: step.ini, fin: step.fin, value: step.value, open: contractStart() }, 40000);
+    if (!r.ok) fail(r.error);
+    const rb = r.readback || {};
+    if (String(rb.value) !== String(step.value)) fail('Pencerede görünen değer ' + rb.value + ', beklenen ' + step.value + '.');
+    if (r.warn && r.warn.length) log('  ' + r.warn.join(' '));
+    const c = await callMain('commit', { kind: step.kind === 'release' ? 'release' : 'restr' }, 20000);
+    if (!c.ok) fail(c.error);
+    await closeMsg(KIND_TITLE[step.kind]);
+    const after = await waitFor(async () => { const n = await pending(); return n > before ? n : null; }, 5000);
+    if (!after) fail(KIND_TITLE[step.kind] + ' bekleyen işlemlere eklenmedi.');
+  }
+
+  async function stepConfirm() {
+    await closeMsg('Önceki mesaj');
+    const r = await callMain('confirm', null, 100000);
+    if (!r.ok) fail(r.error);
+    if (r.skipped) log('  Bekleyen işlem yok.');
+    else log('  ' + r.before + ' işlem onaylandı.' + (r.texts && r.texts.length ? ' ' + r.texts[r.texts.length - 1] : ''));
+    await sleep(1500);
+  }
+
+  // ---------- Çalıştırma ----------
+  function log(text) {
+    if (!state.arun) return;
+    state.arun.log.push(text);
+    if (state.arun.log.length > 300) state.arun.log.splice(0, state.arun.log.length - 300);
+    save(['arun']);
+    render();
+  }
+
+  async function run(resume) {
+    if (running) return;
+    const sh = sheet();
+    if (!sh) return;
+    if (!resume || !state.arun || state.arun.planKey !== planKey()) {
+      const steps = buildSteps();
+      if (!steps.length) { message = { type: 'warn', text: 'Yapılacak adım yok.' }; render(); return; }
+      state.arun = { planKey: planKey(), steps, idx: 0, log: [], status: 'running' };
+    }
+    running = true;
+    stopReq = false;
+    message = null;
+    state.arun.status = 'running';
+    log('▶ Başladı (' + new Date().toLocaleTimeString() + ')');
+    const run0 = state.arun;
+    let firstPrice = !resume;
+    try {
+      while (run0.idx < run0.steps.length) {
+        if (stopReq) fail('Durduruldu.');
+        const step = run0.steps[run0.idx];
+        log('• ' + step.label);
+        if (step.type === 'price') { await stepPrice(step, firstPrice); firstPrice = false; }
+        else if (step.type === 'restr') await stepRestr(step);
+        else if (step.type === 'confirm') await stepConfirm();
+        log('  ✓ tamam');
+        run0.idx++;
+        await save(['arun']);
+      }
+      run0.status = 'done';
+      log('■ Hepsi bitti ve onaylandı.');
+      message = { type: 'ok', text: 'Tüm adımlar tamamlandı ve Confirm edildi. Takvimden kontrol edin.' };
+    } catch (e) {
+      run0.status = 'stopped';
+      const t = String(e && e.message ? e.message : e);
+      log('✖ ' + t);
+      message = { type: t === 'Durduruldu.' ? 'warn' : 'err', text: t + '\n\nSorunu giderip "Kaldığı yerden devam"a basabilirsiniz. Onaylanmamış işlemler "Actions pending to confirm" listesinde durur.' };
+    }
+    running = false;
+    await save(['arun']);
+    render();
+  }
+
+  // ---------- Panel ----------
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;top:8px;right:8px;z-index:2147483647;';
+  const root = host.attachShadow({ mode: 'open' });
+  document.body.appendChild(host);
+  const css = `
+    :host{all:initial}
+    .box{font:12px/1.45 Segoe UI,Tahoma,Arial,sans-serif;color:#1d2433;background:#fff;border:1px solid #b9c3d3;
+      border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.18);width:360px;max-height:90vh;overflow:auto}
+    .hd{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#15428B;color:#fff;border-radius:8px 8px 0 0;
+      cursor:pointer;user-select:none;position:sticky;top:0;z-index:1}
+    .hd b{flex:1;font-size:13px}
+    .hd .by{display:block;font-weight:400;font-size:10px;opacity:.85}
+    .bd{padding:10px 12px;display:grid;gap:9px}
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    label{font-weight:600}
+    input[type=text]{font:inherit;padding:3px 5px;border:1px solid #b9c3d3;border-radius:4px}
+    .muted{color:#5b6475}
+    .btn{font:inherit;font-weight:600;padding:6px 12px;border-radius:5px;border:1px solid #15428B;background:#15428B;color:#fff;cursor:pointer}
+    .btn.sec{background:#fff;color:#15428B}
+    .btn.red{background:#c62828;border-color:#c62828}
+    .btn.green{background:#2e7d32;border-color:#2e7d32}
+    .btn:disabled{opacity:.5;cursor:default}
+    .msg{padding:8px;border-radius:5px;white-space:pre-wrap}
+    .ok{background:#e8f5e9;border:1px solid #81c784}
+    .warn{background:#fff3e0;border:1px solid #ffb74d}
+    .err{background:#ffebee;border:1px solid #e57373}
+    .sum{background:#f4f6fa;border-radius:5px;padding:6px 8px}
+    .sum div{margin:1px 0}
+    .log{font:11px/1.4 Consolas,monospace;background:#0f1729;color:#d6e2ff;border-radius:5px;padding:6px 8px;max-height:220px;overflow:auto;white-space:pre-wrap}
+    .chk{display:flex;gap:6px;align-items:center;font-weight:400}
+    .credit{text-align:right;font-size:10px;color:#5b6475;border-top:1px solid #e3e7ee;padding-top:6px}
+  `;
+  function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => {
+      if (k === 'on') Object.entries(v).forEach(([ev, fn]) => e.addEventListener(ev, fn));
+      else if (k === 'style') e.style.cssText = v;
+      else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+    });
+    kids.flat().forEach((k) => k != null && e.append(k));
+    return e;
+  }
+  function opt(key, text) {
+    return el('label', { class: 'chk' },
+      el('input', { type: 'checkbox', checked: state.aopt[key], disabled: running,
+        on: { change: (e) => { state.aopt[key] = e.target.checked; save(['aopt']); render(); } } }),
+      text);
+  }
+
+  function render() {
+    const logEl = root.querySelector('.log');
+    const keepScroll = logEl && logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
+    root.innerHTML = '';
+    root.append(el('style', null, css));
+    const box = el('div', { class: 'box' });
+    root.append(box);
+    box.append(el('div', { class: 'hd', on: { click: () => { state.aui.open = !state.aui.open; save(['aui']); render(); } } },
+      el('b', null, 'Juniper Otomatik Mod', el('span', { class: 'by' }, 'Made by Tolunay Turan')),
+      el('span', null, running ? '⏳' : '', state.aui.open ? ' –' : ' +')));
+    if (!state.aui.open) return;
+    const bd = el('div', { class: 'bd' });
+    box.append(bd);
+
+    bd.append(el('div', { class: 'row' },
+      el('label', null, 'Excel:'),
+      el('input', { type: 'file', accept: '.xlsx', disabled: running, on: { change: (e) => loadExcel(e.target.files[0]) } })));
+    const sh = sheet();
+    if (!sh) {
+      bd.append(el('div', { class: 'muted' }, 'Kontratın Excel dosyasını seçin.'));
+      if (message) bd.append(el('div', { class: 'msg ' + message.type }, message.text));
+      bd.append(el('div', { class: 'credit' }, 'Made by Tolunay Turan'));
+      return;
+    }
+    const y = state.settings.year;
+    bd.append(el('div', { class: 'row' },
+      el('label', null, 'Yıl:'),
+      el('input', { type: 'text', size: 6, placeholder: 'Excel\'deki', value: y, disabled: running,
+        on: { change: (e) => { state.settings.year = e.target.value.replace(/\D/g, '').slice(0, 4); save(['settings']); render(); } } }),
+      el('span', { class: 'muted' }, 'Boş = Excel\'deki yıl')));
+
+    // Analiz özeti
+    const p0 = sh.periods[0];
+    const pN = sh.periods[sh.periods.length - 1];
+    const grp = (k) => JQR.restrGroups(sh, k);
+    const fmtG = (k) => grp(k).map((g) => g.value + ' (' + JQR.formatDate(g.start, y).slice(0, 5) + '–' + JQR.formatDate(g.end, y).slice(0, 5) + ')').join(', ');
+    const cs = contractStart();
+    bd.append(el('div', { class: 'sum' },
+      el('div', null, el('b', null, state.plan.fileName)),
+      el('div', null, 'Fiyat: ' + sh.periods.length + ' dönem, ' + JQR.formatDate(p0.start, y) + ' – ' + JQR.formatDate(pN.end, y) + ', ' + sh.blocks.length + ' oda bloğu'),
+      grp('minStay').length ? el('div', null, 'Min Stay: ' + fmtG('minStay')) : el('div', { class: 'muted' }, 'Min Stay: Excel\'de yok'),
+      grp('maxStay').length ? el('div', null, 'Max Stay: ' + fmtG('maxStay')) : null,
+      grp('release').length ? el('div', null, 'Release: ' + fmtG('release')) : el('div', { class: 'muted' }, 'Release: Excel\'de yok'),
+      el('div', { class: 'muted' }, 'Kontrat başlangıcı: ' + (cs || 'bilinmiyor (Quick Rates bir kez açılınca öğrenilir)'))));
+
+    bd.append(el('div', null,
+      el('label', null, 'Yapılacaklar (bu sırayla):'),
+      opt('prices', '1) Fiyatlar — her dönem: Quick Rates → doldur → Save changes'),
+      opt('minStay', '2) Min Stay'),
+      grp('maxStay').length ? opt('maxStay', '   Max Stay') : null,
+      opt('release', '3) Release'),
+      el('div', { class: 'muted' }, '4) En sonda Confirm (Juniper bekleyen değişiklik sınırı uyarısı verirse arada da Confirm yapılır)'),
+      opt('check', 'İlk dönemi kaydetmeden önce durup kontrol ettir')));
+
+    const ar = state.arun && state.arun.planKey === planKey() ? state.arun : null;
+    const canResume = ar && ar.status !== 'done' && ar.idx < ar.steps.length && !running;
+    const btns = el('div', { class: 'row' });
+    if (running) {
+      if (waitingCheck) btns.append(el('button', { class: 'btn green', on: { click: () => waitingCheck && waitingCheck() } }, 'Devam et (kaydet ve hepsini yap)'));
+      btns.append(el('button', { class: 'btn red', on: { click: () => { stopReq = true; if (waitingCheck) waitingCheck(); render(); } } }, stopReq ? 'Durduruluyor…' : 'Durdur'));
+    } else {
+      btns.append(el('button', { class: 'btn', on: { click: () => {
+        const n = buildSteps().length;
+        if (!n) return;
+        if (window.confirm('Bot ' + (n - 1) + ' işlemi girip en sonda Confirm\'e basacak. Başlatılsın mı?')) run(false);
+      } } }, 'Başlat'));
+      if (canResume) btns.append(el('button', { class: 'btn sec', on: { click: () => run(true) } }, 'Kaldığı yerden devam (' + (ar.idx + 1) + '/' + ar.steps.length + ')'));
+    }
+    bd.append(btns);
+    if (running && waitingCheck) {
+      bd.append(el('div', { class: 'msg warn' }, 'İlk dönem dolduruldu, henüz kaydedilmedi. Quick Rates penceresindeki kutuları ve oda eşleştirmesini kontrol edin. Düzeltme yaparsanız "Devam et"e basın; bot kaydedip kalan her şeyi yapar.'));
+    }
+    if (message) bd.append(el('div', { class: 'msg ' + message.type }, message.text));
+    if (ar) {
+      bd.append(el('div', { class: 'muted' }, 'İlerleme: ' + Math.min(ar.idx, ar.steps.length) + ' / ' + ar.steps.length + ' adım'));
+      const lg = el('div', { class: 'log' }, ar.log.join('\n'));
+      bd.append(lg);
+      if (keepScroll !== false) setTimeout(() => { lg.scrollTop = lg.scrollHeight; }, 0);
+    }
+    bd.append(el('div', { class: 'credit' }, 'Made by Tolunay Turan'));
+  }
+
+  async function loadExcel(f) {
+    if (!f) return;
+    message = null;
+    try {
+      const wb = await JQR.readXlsx(await f.arrayBuffer());
+      const sheets = [];
+      const errors = [];
+      wb.sheets.forEach((s) => {
+        try {
+          const parsed = JQR.parseRateSheet(s.rows);
+          if (parsed.blocks.length) sheets.push({ name: s.name, parsed });
+          else errors.push(s.name + ': oda bloğu bulunamadı');
+        } catch (e) {
+          errors.push(s.name + ': ' + e.message);
+        }
+      });
+      if (!sheets.length) throw new Error('Fiyat tablosu okunamadı.\n' + errors.join('\n'));
+      state.plan = { fileName: f.name, sheets, sheetIdx: 0 };
+      await save(['plan']);
+      message = { type: 'ok', text: 'Excel analiz edildi. Ayarları kontrol edip "Başlat"a basın.' };
+    } catch (e) {
+      message = { type: 'err', text: 'Excel okunamadı: ' + e.message };
+    }
+    render();
+  }
+
+  // ---------- Başlat ----------
+  function load(s) {
+    if (s.jqr_plan !== undefined) {
+      if (s.jqr_plan && s.jqr_plan.sheets.every((x) => x.parsed && x.parsed.version === JQR.PARSER_VERSION)) state.plan = s.jqr_plan;
+      else if (s.jqr_plan) { state.plan = null; message = { type: 'warn', text: 'Bot güncellendi. Excel dosyasını bir kez daha seçin.' }; }
+    }
+    if (s.jqr_settings) state.settings = Object.assign(state.settings, s.jqr_settings);
+    if (s.jqr_bounds) state.bounds = s.jqr_bounds;
+    if (s.jqr_aopt) state.aopt = Object.assign(state.aopt, s.jqr_aopt);
+    if (s.jqr_arun && !running) state.arun = s.jqr_arun;
+    if (s.jqr_aui) state.aui = Object.assign(state.aui, s.jqr_aui);
+  }
+  store.get(['jqr_plan', 'jqr_settings', 'jqr_bounds', 'jqr_aopt', 'jqr_arun', 'jqr_aui']).then((s) => {
+    load(s);
+    if (state.arun && state.arun.status === 'running') state.arun.status = 'stopped'; // sayfa yenilendi
+    render();
+  });
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== 'local') return;
+    const s = {};
+    (running ? ['jqr_bounds'] : ['jqr_plan', 'jqr_settings', 'jqr_bounds']).forEach((k) => { if (ch[k]) s[k] = ch[k].newValue; });
+    if (!Object.keys(s).length) return;
+    load(s);
+    render();
+  });
+})();

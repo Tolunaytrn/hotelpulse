@@ -180,6 +180,98 @@
     };
   }
 
+  // ---------- Otomatik mod yardımcıları ----------
+  function pendingCount() {
+    return Array.isArray(window.registrosHistorial) ? window.registrosHistorial.length : -1;
+  }
+  // Görünen Ext mesaj kutusu (Ext 2 ya da iframe içindeki Ext 4)
+  function msgInfo(w) {
+    w = w || window;
+    const E = w.Ext;
+    try {
+      if (!E || !E.Msg || !E.Msg.isVisible || !E.Msg.isVisible()) return null;
+      const dlg = E.Msg.getDialog();
+      const el = dlg && (dlg.el || dlg.getEl());
+      const dom = el && (el.dom || el);
+      const text = dom ? (dom.querySelector('.x-window-body, .x-window-body-default, .ext-mb-content, .x-panel-body') || dom).textContent.replace(/\s+/g, ' ').trim() : '';
+      const btns = dom ? Array.from(dom.querySelectorAll('button')).filter(visible).map((b) => b.textContent.trim()).filter(Boolean) : [];
+      const isErr = !!(dom && dom.querySelector('.ext-mb-error, .x-message-box-error'));
+      return { text, buttons: btns, error: isErr };
+    } catch (e) {
+      return null;
+    }
+  }
+  function msgPress(w, names) {
+    w = w || window;
+    const E = w.Ext;
+    const dlg = E && E.Msg && E.Msg.getDialog && E.Msg.getDialog();
+    const el = dlg && (dlg.el || dlg.getEl());
+    const dom = el && (el.dom || el);
+    if (!dom) return false;
+    const want = names.map((n) => n.toLowerCase());
+    const b = Array.from(dom.querySelectorAll('button')).filter(visible).find((x) => want.includes(x.textContent.trim().toLowerCase()));
+    if (!b) return false;
+    b.click();
+    return true;
+  }
+  function clickBtn(doc, sel) {
+    const b = doc.querySelector(sel);
+    if (!b || !visible(b)) return false;
+    ['mousedown', 'mouseup', 'click'].forEach((t) => b.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: doc.defaultView })));
+    return true;
+  }
+
+  async function commit({ kind }) {
+    const before = pendingCount();
+    if (kind === 'release') {
+      if (!clickBtn(document, '#btnCrearCerrar button')) throw new Error('Release penceresinde "Add and close" düğmesi bulunamadı.');
+      const closed = await waitFor(() => !visible(document.getElementById('campoRelease')), 6000);
+      if (!closed) {
+        const m = msgInfo();
+        throw new Error('Release eklenemedi' + (m ? ': ' + m.text : ' (pencere kapanmadı).'));
+      }
+    } else {
+      const w = restrFrame();
+      if (!w) throw new Error('Restrictions penceresi açık değil.');
+      if (!clickBtn(w.document, '#btnCrearCerrar-btnEl') && !clickBtn(w.document, '#btnCrearCerrar button')) {
+        throw new Error('Restrictions penceresinde "Add and close" düğmesi bulunamadı.');
+      }
+      const closed = await waitFor(() => !restrFrame(), 6000);
+      if (!closed) {
+        const m = msgInfo(w);
+        throw new Error('Min/Max Stay eklenemedi' + (m ? ': ' + m.text : ' (pencere kapanmadı).'));
+      }
+    }
+    await sleep(400);
+    return { before, after: pendingCount() };
+  }
+
+  async function confirmAll() {
+    const before = pendingCount();
+    if (before === 0) return { before, after: 0, skipped: true };
+    if (!clickBtn(document, '#btnConfirmar button')) throw new Error('"Confirm" düğmesi bulunamadı (bekleyen işlem listesi görünmüyor).');
+    const texts = [];
+    const end = Date.now() + 90000;
+    while (Date.now() < end) {
+      await sleep(400);
+      const m = msgInfo();
+      if (m && m.buttons.length) {
+        texts.push(m.text);
+        if (m.error) {
+          msgPress(window, ['OK', 'Aceptar']);
+          throw new Error('Confirm hata verdi: ' + m.text);
+        }
+        if (!msgPress(window, ['OK', 'Yes', 'Aceptar', 'Sí', 'Si'])) throw new Error('Onay mesajı kapatılamadı: ' + m.text);
+        continue;
+      }
+      if (!m && pendingCount() === 0) {
+        await sleep(1500);
+        if (!msgInfo()) return { before, after: 0, texts };
+      }
+    }
+    throw new Error('Confirm 90 saniyede tamamlanmadı. Sayfayı kontrol edin.');
+  }
+
   // ---------- Mesajlar ----------
   window.addEventListener('message', async (ev) => {
     if (!ev.data || ev.data.__jqr !== 'restr-req' || ev.origin !== location.origin) return;
@@ -188,6 +280,10 @@
     try {
       if (kind === 'release') res = { ok: true, ...(await release(args)) };
       else if (kind === 'minStay' || kind === 'maxStay') res = { ok: true, ...(await restriction({ kind, ...args })) };
+      else if (kind === 'commit') res = { ok: true, ...(await commit(args)) };
+      else if (kind === 'confirm') res = { ok: true, ...(await confirmAll()) };
+      else if (kind === 'state') res = { ok: true, pending: pendingCount(), msg: msgInfo() };
+      else if (kind === 'msgOk') res = { ok: true, msg: msgInfo(), pressed: msgPress(window, ['OK', 'Aceptar']) };
       else res = { ok: false, error: 'Bilinmeyen işlem: ' + kind };
     } catch (e) {
       res = { ok: false, error: String(e && e.message ? e.message : e) };

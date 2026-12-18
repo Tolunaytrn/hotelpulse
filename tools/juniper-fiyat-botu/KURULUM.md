@@ -14,7 +14,26 @@ Girişi siz yaparsınız; bot sadece açık olan pencereyi doldurur. Şifre iste
 
 Güncelleme gelirse: klasördeki dosyaları yenileriyle değiştirip `chrome://extensions` sayfasında eklentinin ↻ düğmesine basın.
 
-## Kullanım
+## Otomatik mod (önerilen)
+Takvim sayfasında (Accommodation search) sağ üstte **Juniper Otomatik Mod** paneli çıkar.
+
+1. Oteli ve kontratı seçip **Search** yapın. Takvim kontrat başlangıç ayından başlamalı.
+2. Panelde **Excel**'i seçin. Bot dönemleri, Min Stay ve Release değerlerini analiz edip özetini gösterir.
+3. **Yıl**'ı kontrol edin; test oteli için `2027` yazın.
+4. Yapılacakları işaretleyin ve **Başlat**'a basın. Bot şu sırayla çalışır:
+   1. **Fiyatlar:** her dönem için Quick Rates Upload'u açar, doldurur ve Save changes'e basar.
+   2. **Min Stay:** Restrictions penceresini açar, doldurur ve Add and close'a basar.
+   3. **Release:** Release penceresini açar, doldurur ve Add and close'a basar.
+   4. **Confirm:** en sonda bekleyen tüm işlemleri onaylar. Juniper "çok fazla bekleyen değişiklik" uyarısı verirse arada da Confirm yapar.
+5. "İlk dönemi kaydetmeden önce durup kontrol ettir" işaretliyse (varsayılan), bot ilk dönemi doldurup durur.
+   Quick Rates penceresindeki kutuları ve oda eşleştirmesini kontrol edin, sonra **Devam et**'e basın. Kalan her şeyi bot yapar.
+6. **Durdur** ile istediğiniz an durdurabilirsiniz. Bir hata olursa bot durur ve nedenini yazar.
+   Sorunu giderip **Kaldığı yerden devam**'a basın.
+
+Bot her adımdan sonra işlemin "Actions pending to confirm" listesine eklendiğini kontrol eder. Eklenmediyse durur.
+Oda eşleştirmesi Quick Rates penceresindeki **Juniper Fiyat Botu** panelinden düzeltilir; düzeltme hatırlanır.
+
+## Elle kullanım (tek dönem)
 1. Juniper Extranet'e girin, oteli ve kontratı açın, **Quick Rates Upload**'a basın.
 2. Pencerenin sağ üstünde **Juniper Fiyat Botu** paneli çıkar.
 3. **Excel dosyası**: fiyat Excel'ini seçin (ilk seferde; sonra hatırlanır).

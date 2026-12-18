@@ -466,7 +466,7 @@
 
   async function fill() {
     const sheet = currentSheet();
-    if (!sheet) return;
+    if (!sheet) return { ok: false, error: 'Excel yüklenmemiş.' };
     const parsed = sheet.parsed;
     const pIdx = state.ui.period || 0;
     const period = parsed.periods[pIdx];
@@ -487,7 +487,7 @@
           'Yıl ayarını kontrol edin. Hiçbir şey doldurulmadı.',
       };
       render();
-      return;
+      return { ok: false, error: message.text };
     }
     const fixed = document.getElementById('_ctl0_data_holder_tipoTarifa_0');
     if (fixed && !fixed.checked) warnings.push('"Fixed Rate Pricing" seçili değil, önce onu seçin.');
@@ -496,7 +496,7 @@
     if (!dr.ok) {
       message = { type: 'err', text: 'Tarih eklenemedi: ' + (dr.error || 'bilinmeyen hata') + '\nHiçbir şey doldurulmadı.' };
       render();
-      return;
+      return { ok: false, error: message.text };
     }
 
     // Oda bazlı fiyat kutularını görünür yap
@@ -551,7 +551,44 @@
     text += '\n\nKutunun üzerine gelince değerin Excel\'de nereden alındığı görünür.';
     message = { type: warnings.length || missing ? 'warn' : 'ok', text };
     render();
+    return { ok: true, ini, fin, written, missing, skipped, suspicious, warnings, fallback: !!dr.fallback };
   }
+
+  // ---------- Otomatik mod (takvim sayfasındaki yönetici panelden gelen komutlar) ----------
+  let ready = false;
+  window.addEventListener('message', async (ev) => {
+    const d = ev.data;
+    if (!d || d.__jqr !== 'auto' || ev.source !== window.parent || ev.origin !== location.origin) return;
+    const reply = (o) => window.parent.postMessage({ __jqr: 'auto-res', id: d.id, ...o }, location.origin);
+    if (d.cmd === 'ping') return reply({ ok: ready });
+    if (d.cmd === 'fill') {
+      if (!ready) return reply({ ok: false, error: 'Fiyat paneli henüz hazır değil.' });
+      try {
+        // Yönetici panel Excel'i yeni yüklemiş olabilir: kayıtlı planı tazele.
+        const s = await store.get(['jqr_plan', 'jqr_settings']);
+        if (s.jqr_plan) state.plan = s.jqr_plan;
+        if (s.jqr_settings) state.settings = Object.assign(state.settings, s.jqr_settings);
+        state.ui.period = d.period;
+        state.ui.planKey = planKey();
+        const r = await fill();
+        reply(r || { ok: false, error: 'Doldurulamadı.' });
+      } catch (e) {
+        reply({ ok: false, error: String(e && e.message ? e.message : e) });
+      }
+    }
+  });
+
+  // Kontrat tarih sınırlarını yönetici panel için sakla (Release/Min Stay penceresini kontrat başlangıcından açmak için).
+  (function () {
+    const minV = (document.getElementById('_ctl0_data_holder_multiFechas1_minFecha') || {}).value;
+    const maxV = (document.getElementById('_ctl0_data_holder_multiFechas1_maxFecha') || {}).value;
+    if (!minV) return;
+    store.get('jqr_bounds').then((s) => {
+      const b = s.jqr_bounds || {};
+      b[contractKey.toLowerCase()] = { min: minV, max: maxV };
+      store.set({ jqr_bounds: b });
+    });
+  })();
 
   // ---------- Başlat ----------
   store.get(['jqr_plan', 'jqr_settings', 'jqr_filled', 'jqr_overrides', 'jqr_restrDone', 'jqr_ui']).then((s) => {
@@ -563,5 +600,6 @@
     if (s.jqr_restrDone) state.restrDone = s.jqr_restrDone;
     if (s.jqr_ui) state.ui = Object.assign(state.ui, s.jqr_ui, { period: null });
     render();
+    ready = true;
   });
 })();
