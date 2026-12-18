@@ -107,16 +107,59 @@
     const pick = cand.find((x) => !AVOID.test(x.c) && !/valid/.test(x.c)) || cand.find((x) => !AVOID.test(x.c));
     return pick ? pick.j : -1;
   }
-  function headerCols(cellsIn, row) {
+  // Başlık adından bulunamazsa: alttaki satırın içeriğine bakarak tarih ve oda sütunlarını bulur.
+  function inferCols(cells, row, next) {
+    if (!next) return null;
+    if (row.some((c) => toDateParts(c) || dateRange(c))) return null; // bu satır veri satırı
+    const occN = row.filter((c) => c != null && JQR.parseOcc(String(c))).length;
+    if (occN < 2) return null;
+    const rangeIdx = next.findIndex((c) => dateRange(c));
+    const dates = next.map((c, i) => (toDateParts(c) ? i : -1)).filter((i) => i >= 0);
+    let from = -1;
+    let till = -1;
+    if (dates.length >= 2) {
+      const good = dates.filter((i) => !AVOID.test(cells[i] || '') && !/valid/.test(cells[i] || ''));
+      const use = good.length >= 2 ? good : dates;
+      from = use[use.length - 2];
+      till = use[use.length - 1];
+    } else if (rangeIdx >= 0) {
+      from = till = rangeIdx;
+    } else return null;
+    const isText = (v) => typeof v === 'string' && /[a-zA-ZğüşöçıİĞÜŞÖÇ]{3}/.test(v) && !toDateParts(v);
+    const texts = next.map((c, i) => (isText(c) && !JQR.parseOcc(String(row[i] || '')) ? i : -1)).filter((i) => i >= 0);
+    let room = texts.find((i) => /(room|oda|type|tip|name|ad[ıi]|accom)/.test(cells[i] || '') && !/(hotel|otel|board|meal|pansiyon)/.test(cells[i] || ''));
+    if (room == null) room = texts.find((i) => !/(hotel|otel|board|meal|pansiyon|currency|döviz|market|pazar)/.test(cells[i] || '') && /room|suite|oda|family|standard|deluxe|villa|apart|superior/i.test(String(next[i])));
+    if (room == null) return null;
+    return { from, till, room };
+  }
+  function dateRange(v) {
+    if (typeof v !== 'string') return null;
+    const m = v.match(/(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\s*(?:-|–|—|\/|to|till|ile|\s)\s*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})/i);
+    if (!m) return null;
+    const a = toDateParts(m[1]);
+    const b = toDateParts(m[2]);
+    return a && b ? { a, b } : null;
+  }
+  function headerCols(cellsIn, row, next) {
     const cells = cellsIn.map((c) => c.replace(/[:*]+$/, '').replace(/_/g, ' ').trim());
     const exact = (re2) => cells.findIndex((c) => re2.test(c));
     let from = cells.indexOf('from');
     if (from < 0) from = findDateCol(cells, RE_FROM, /(\bfrom\b|begin|start|başla|basla|\bilk\b)/);
     let till = cells.findIndex((c) => c === 'till' || c === 'to');
     if (till < 0) till = findDateCol(cells, RE_TILL, /(\btill\b|\bto\b|\bend\b|until|bitiş|bitis|\bson\b)/);
-    if (from < 0 || till < 0 || from === till) return null;
     let room = exact(RE_ROOM);
     if (room < 0) room = cells.findIndex((c) => /(room|oda)/.test(c) && !/(id|code|kod|count|qty|adet|number|no)$/.test(c) && c.length < 30);
+    // Tek sütunda dönem: "Period" / "Dönem" / "Tarih" → "01.04.27 - 30.04.27"
+    if ((from < 0 || till < 0) && next) {
+      const pc = cells.findIndex((c, i) => /(period|dönem|donem|tarih|date|season|sezon)/.test(c) && dateRange(next[i]));
+      if (pc >= 0) { from = till = pc; }
+    }
+    if (from < 0 || till < 0) {
+      const inf = inferCols(cells, row, next);
+      if (!inf) return null;
+      from = inf.from; till = inf.till;
+      if (room < 0) room = inf.room;
+    }
     const cols = { room, from, till, meal: -1, occ: [], restr: {} };
     cells.forEach((c, i) => {
       if (i === cols.room || i === from || i === till || !c) return;
@@ -143,11 +186,12 @@
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r] || [];
       const cells = row.map(norm);
-      const h = headerCols(cells, row);
+      const h = headerCols(cells, row, rows[r + 1]);
       if (h) { cols = h; continue; }
       if (!cols) continue;
-      const a = toDateParts(row[cols.from]);
-      const b = toDateParts(row[cols.till]);
+      let a = toDateParts(row[cols.from]);
+      let b = toDateParts(row[cols.till]);
+      if (cols.from === cols.till) { const dr = dateRange(row[cols.from]); a = dr && dr.a; b = dr && dr.b; }
       if (!a || !b) {
         // Başka bir tablonun başlığı (ör. indirim listesi): bu tablo bitti.
         if (cells.filter((c) => c && /[a-zğüşöçı]/.test(c)).length >= 3) cols = null;
@@ -238,7 +282,7 @@
     const norm = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().toLowerCase();
     for (let r = 0; r < Math.min(rows.length, 40); r++) {
       const cells = (rows[r] || []).map(norm);
-      const h = headerCols(cells, rows[r] || []);
+      const h = headerCols(cells, rows[r] || [], rows[r + 1]);
       if (h) {
         const nm = (i) => (i >= 0 ? '"' + String(rows[r][i]).trim() + '"' : 'YOK');
         const sample = (rows[r + 1] || []);
