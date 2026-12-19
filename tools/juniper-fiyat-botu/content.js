@@ -131,8 +131,8 @@
     else if (st === 'none') {
       let name = '';
       bd.append(
-        el('div', { class: 'msg warn' }, 'Bu cihaz için izin yok. Otel adınızı yazıp izin isteyin.'),
-        el('div', { class: 'row' }, el('input', { type: 'text', placeholder: 'Otel / firma adı', style: 'flex:1', on: { input: (e) => { name = e.target.value; } } })),
+        el('div', { class: 'msg warn' }, 'Bu cihaz için izin yok. Adınızı yazıp izin isteyin.'),
+        el('div', { class: 'row' }, el('input', { type: 'text', placeholder: 'Adınız (ör. Tolunay)', style: 'flex:1', on: { input: (e) => { name = e.target.value; } } })),
         el('div', { class: 'row' }, el('button', { class: 'btn green', on: { click: () => doRegister((name || '').trim()) } }, 'İzin iste')));
     } else if (st === 'pending') bd.append(el('div', { class: 'msg warn' }, 'İzniniz yönetici onayı bekliyor.'), el('div', { class: 'row' }, recheck));
     else if (st === 'banned') bd.append(el('div', { class: 'msg err' }, 'Bu cihazın erişimi kapatılmış.'), el('div', { class: 'row' }, recheck));

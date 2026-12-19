@@ -8,7 +8,7 @@ hiçbir yere göndermez. Yalnızca lisans doğrulaması için (aşağıya bakın
 lisans sunucusuna gönderilir.
 
 ## İzin / lisans
-Eklenti ilk açıldığında panelde **"Bu cihaz için izin iste"** çıkar. Otel/firma adını yazıp **İzin iste**'ye basın.
+Eklenti ilk açıldığında panelde **"Bu cihaz için izin iste"** çıkar. Adınızı yazıp **İzin iste**'ye basın.
 İstek yöneticiye düşer; yönetici **onayladıktan** sonra eklenti çalışır. Onaylanana kadar **Yeniden kontrol et**'e
 basarak durumu tazeleyebilirsiniz.
 

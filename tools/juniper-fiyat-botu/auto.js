@@ -560,9 +560,9 @@
     } else if (st === 'none') {
       let name = '';
       bd.append(
-        el('div', { class: 'msg warn' }, 'Bu cihaz için henüz izin yok. Otel adınızı yazıp izin isteyin; yönetici onayından sonra çalışır.'),
+        el('div', { class: 'msg warn' }, 'Bu cihaz için henüz izin yok. Adınızı yazıp izin isteyin; yönetici onayından sonra çalışır.'),
         el('div', { class: 'row' },
-          el('input', { type: 'text', placeholder: 'Otel / firma adı', style: 'flex:1', on: { input: (e) => { name = e.target.value; } } })),
+          el('input', { type: 'text', placeholder: 'Adınız (ör. Tolunay)', style: 'flex:1', on: { input: (e) => { name = e.target.value; } } })),
         el('div', { class: 'row' },
           el('button', { class: 'btn green', on: { click: () => doRegister((name || '').trim()) } }, 'İzin iste')));
     } else if (st === 'pending') {
