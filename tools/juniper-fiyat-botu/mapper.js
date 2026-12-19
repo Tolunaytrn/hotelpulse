@@ -238,6 +238,9 @@
         row.v[pi] = v;
       });
     });
+    // Tüm dönemlerde boş olan satırları at (ör. her oda tipinin ortak başlık altında
+    // kullanmadığı doluluk sütunları): yoksa oda başı fiyatta taban boş satırdan seçilebilir.
+    order.forEach((n) => { blocks[n].rows = blocks[n].rows.filter((x) => x.v.some((v) => v != null)); });
     const good = order.map((n) => blocks[n]).filter((b) => b.rows.length);
     good.forEach((b) => {
       b.rows.forEach((x) => { delete x.key; });
