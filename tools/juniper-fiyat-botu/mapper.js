@@ -401,6 +401,25 @@
     return out;
   };
 
+  JQR.todayParts = function () {
+    const d = new Date();
+    return { d: d.getDate(), m: d.getMonth() + 1, y: d.getFullYear() };
+  };
+  // Dönemi bugüne göre düzeltir: tamamen geçmişte kaldıysa null döner; başlangıcı
+  // bugünden önceyse başlangıcı bugüne çeker (son tarih aynı kalır). yearOverride
+  // verilirse tarihleri o yıla sabitler, sonra bugüne göre kırpar.
+  JQR.effRange = function (start, end, yearOverride, today) {
+    const y = yearOverride ? parseInt(yearOverride, 10) : 0;
+    const s = y ? { d: start.d, m: start.m, y } : start;
+    const e = y ? { d: end.d, m: end.m, y } : end;
+    const iso = (p) => p.y * 10000 + p.m * 100 + p.d;
+    const t = today || JQR.todayParts();
+    const ti = iso(t);
+    if (iso(e) < ti) return null;
+    const clamped = iso(s) < ti;
+    return { start: clamped ? { d: t.d, m: t.m, y: t.y } : s, end: e, clamped: clamped };
+  };
+
   JQR.formatDate = function (parts, yearOverride) {
     const y = yearOverride ? parseInt(yearOverride, 10) : parts.y;
     const pad = (n) => String(n).padStart(2, '0');

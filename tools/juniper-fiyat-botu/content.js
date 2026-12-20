@@ -349,8 +349,10 @@
     lists.forEach(({ k, groups }) => {
       groups.forEach((g, i) => {
         const tag = k.key + ':' + i;
-        const ini = JQR.formatDate(g.start, y);
-        const fin = JQR.formatDate(g.end, y);
+        const eff = JQR.effRange(g.start, g.end, y);
+        if (!eff) return; // geçmişte kalan aralığı gösterme
+        const ini = JQR.formatDate(eff.start, '');
+        const fin = JQR.formatDate(eff.end, '');
         tbl.append(el('tr', {},
           el('td', { style: 'width:auto' }, (done.includes(tag) ? '✓ ' : '') + k.title + ' ',
             el('div', { class: 'tag' }, ini + ' – ' + fin)),
@@ -511,9 +513,17 @@
     const pIdx = state.ui.period || 0;
     const period = parsed.periods[pIdx];
     const y = state.settings.year;
-    const ini = JQR.formatDate(period.start, y);
-    const fin = JQR.formatDate(period.end, y);
+    // Tarihleri bugüne göre kırp: geçmişte kalan dönem yüklenmez, başlangıç bugünden başlar.
+    const eff = JQR.effRange(period.start, period.end, y);
+    if (!eff) {
+      message = { type: 'warn', text: 'Bu dönem bugünden önce bittiği için atlandı (geçmiş tarih yüklenmez).' };
+      render();
+      return { ok: false, error: message.text, skipped: 'past' };
+    }
+    const ini = JQR.formatDate(eff.start, '');
+    const fin = JQR.formatDate(eff.end, '');
     const warnings = [];
+    if (eff.clamped) warnings.push('Dönem başlangıcı geçmişte olduğu için bugünden (' + ini + ') başlatıldı.');
 
     // Kontrat tarih sınırı
     const minV = (document.getElementById('_ctl0_data_holder_multiFechas1_minFecha') || {}).value;

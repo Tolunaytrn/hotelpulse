@@ -76,16 +76,22 @@
     const o = state.aopt;
     const steps = [];
     if (o.prices) {
-      sh.periods.forEach((p, i) => steps.push({
-        type: 'price', period: i,
-        label: 'Fiyat ' + (i + 1) + '/' + sh.periods.length + ': ' + JQR.formatDate(p.start, y) + ' – ' + JQR.formatDate(p.end, y),
-      }));
+      sh.periods.forEach((p, i) => {
+        const eff = JQR.effRange(p.start, p.end, y);
+        if (!eff) return; // tamamen geçmişte kalan dönemi atla
+        steps.push({
+          type: 'price', period: i,
+          label: 'Fiyat ' + (i + 1) + '/' + sh.periods.length + ': ' + JQR.formatDate(eff.start, '') + ' – ' + JQR.formatDate(eff.end, '') + (eff.clamped ? ' (bugünden)' : ''),
+        });
+      });
     }
     ['minStay', 'maxStay', 'release'].forEach((k) => {
       if (!o[k]) return;
       restrGroupsEff(sh, k).forEach((g) => {
-        const ini = JQR.formatDate(g.start, y);
-        const fin = JQR.formatDate(g.end, y);
+        const eff = JQR.effRange(g.start, g.end, y);
+        if (!eff) return;
+        const ini = JQR.formatDate(eff.start, '');
+        const fin = JQR.formatDate(eff.end, '');
         steps.push({ type: 'restr', kind: k, ini, fin, value: g.value, label: KIND_TITLE[k] + ' ' + g.value + ' gece: ' + ini + ' – ' + fin });
       });
     });
@@ -316,10 +322,12 @@
     let unchecked = 0;
     const covered = new Set();
     sh.periods.forEach((per, i) => {
+      const effv = JQR.effRange(per.start, per.end, state.settings.year);
+      if (!effv) return; // bugünden önce biten dönem kontrol edilmez
       const days = [];
       const byRoom = {};
       let checked = 0;
-      daysOf(withYear(per.start), withYear(per.end)).forEach((p) => {
+      daysOf(effv.start, effv.end).forEach((p) => {
         covered.add(p.d + '/' + p.m + '/' + p.y);
         let seen = 0;
         let filled = 0;
@@ -347,7 +355,7 @@
         if (days.length) parts.push('tüm odalar boş: ' + days.length + ' gün (' + days.slice(0, 3).join(', ') + (days.length > 3 ? '…' : '') + ')');
         parts.push(...roomList);
         missing.push({ period: i, days, whole: days.length === checked, detail: parts.join('; '),
-          label: 'Dönem ' + (i + 1) + ' (' + JQR.formatDate(per.start, y) + ' – ' + JQR.formatDate(per.end, y) + ')' });
+          label: 'Dönem ' + (i + 1) + ' (' + JQR.formatDate(effv.start, '') + ' – ' + JQR.formatDate(effv.end, '') + ')' });
       }
     });
     // Kontrat içinde Excel'de karşılığı olmayan günler (sadece bilgi)
