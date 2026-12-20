@@ -466,8 +466,11 @@
       let t = String(e && e.message ? e.message : e);
       // Juniper donduysa / yanıt vermediyse: sayfayı yenile, son Confirm'den sonraki adımları tekrar yap.
       // (Aynı adımları yeniden girmek zararsız: aynı değerler tekrar yazılır.)
-      if (t !== 'Durduruldu.' && !/context invalidated/i.test(t) && (run0.fails || 0) < 2 && (run0.reloads || 0) < 6) {
-        run0.fails = (run0.fails || 0) + 1;
+      // Güvenlik kesici: son 5 dakikada en fazla 2 otomatik yenileme. Sayfa doğru
+      // kontrat sayfası değilse ya da iş hemen hata veriyorsa, sonsuz yenileme olmasın.
+      const recentReloads = (run0.reloadTs || []).filter((x) => Date.now() - x < 5 * 60000);
+      if (t !== 'Durduruldu.' && !/context invalidated/i.test(t) && recentReloads.length < 2) {
+        run0.reloadTs = recentReloads.concat(Date.now());
         run0.reloads = (run0.reloads || 0) + 1;
         run0.idx = run0.safeIdx || 0;
         run0.since = 0;
@@ -482,6 +485,9 @@
         const r = await callMain('reload', null, 5000);
         if (!r.ok) location.reload();
         return;
+      }
+      if (t !== 'Durduruldu.' && !/context invalidated/i.test(t) && recentReloads.length >= 2) {
+        t = 'Sayfa arka arkaya yenilendi ama işlem ilerlemedi; otomatik yenileme güvenlik için durduruldu. Doğru kontrat (Quick Rates) sayfasında olduğunuzdan emin olup "Kaldığı yerden devam"a basın.';
       }
       if (/context invalidated/i.test(t)) t = 'Eklenti güncellendiği için bu sayfanın bağlantısı koptu. Sayfayı F5 ile yenileyin, sonra "Kaldığı yerden devam"a basın.';
       log('✖ ' + t);
