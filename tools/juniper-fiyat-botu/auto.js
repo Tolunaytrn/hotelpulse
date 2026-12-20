@@ -464,31 +464,9 @@
     } catch (e) {
       run0.status = 'stopped';
       let t = String(e && e.message ? e.message : e);
-      // Juniper donduysa / yanıt vermediyse: sayfayı yenile, son Confirm'den sonraki adımları tekrar yap.
-      // (Aynı adımları yeniden girmek zararsız: aynı değerler tekrar yazılır.)
-      // Güvenlik kesici: son 5 dakikada en fazla 2 otomatik yenileme. Sayfa doğru
-      // kontrat sayfası değilse ya da iş hemen hata veriyorsa, sonsuz yenileme olmasın.
-      const recentReloads = (run0.reloadTs || []).filter((x) => Date.now() - x < 5 * 60000);
-      if (t !== 'Durduruldu.' && !/context invalidated/i.test(t) && recentReloads.length < 2) {
-        run0.reloadTs = recentReloads.concat(Date.now());
-        run0.reloads = (run0.reloads || 0) + 1;
-        run0.idx = run0.safeIdx || 0;
-        run0.since = 0;
-        run0.status = 'reload';
-        run0.reloadAt = Date.now();
-        log('✖ ' + t);
-        log('↻ Sayfa yenileniyor; son Confirm\'den sonraki adımlar tekrar yapılacak (' + run0.reloads + '. yenileme)…');
-        await save(['arun']);
-        running = false;
-        render();
-        await sleep(1500);
-        const r = await callMain('reload', null, 5000);
-        if (!r.ok) location.reload();
-        return;
-      }
-      if (t !== 'Durduruldu.' && !/context invalidated/i.test(t) && recentReloads.length >= 2) {
-        t = 'Sayfa arka arkaya yenilendi ama işlem ilerlemedi; otomatik yenileme güvenlik için durduruldu. Doğru kontrat (Quick Rates) sayfasında olduğunuzdan emin olup "Kaldığı yerden devam"a basın.';
-      }
+      // Otomatik sayfa yenileme kaldırıldı: hata alınca sayfa artık YENİLENMEZ, sadece
+      // hata gösterilir (aksi halde yanlış sayfada iş hemen hata verip sayfayı sürekli
+      // yeniliyordu). Gerçek donma olursa: F5 + "Kaldığı yerden devam".
       if (/context invalidated/i.test(t)) t = 'Eklenti güncellendiği için bu sayfanın bağlantısı koptu. Sayfayı F5 ile yenileyin, sonra "Kaldığı yerden devam"a basın.';
       log('✖ ' + t);
       message = { type: t === 'Durduruldu.' ? 'warn' : 'err', text: t + '\n\nSorunu giderip "Kaldığı yerden devam"a basabilirsiniz. Onaylanmamış işlemler "Actions pending to confirm" listesinde durur.' };
@@ -783,11 +761,9 @@
     render();
     try { machineCode = await JQRLic.machineId(); } catch (e) { /* yoksay */ }
     await refreshLic(false);
-    if (lic && lic.status === 'active' &&
-        state.arun && state.arun.status === 'reload' && state.arun.planKey === planKey() &&
-        Date.now() - (state.arun.reloadAt || 0) < 15 * 60000) {
-      autoResume();
-    } else if (state.arun && state.arun.status === 'reload') {
+    // Sayfa açılışında otomatik devam/yenileme YOK: takılı kalan "reload" durumu
+    // durdurulur. Kullanıcı hazır olunca "Kaldığı yerden devam"a basar.
+    if (state.arun && state.arun.status === 'reload') {
       state.arun.status = 'stopped';
       save(['arun']);
     }
