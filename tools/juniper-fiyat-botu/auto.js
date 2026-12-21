@@ -16,7 +16,7 @@
     plan: null,
     settings: { year: '', dec: ',' },
     bounds: {},
-    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: false, every: 3, v: 2 },
+    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: false, every: 3, v: 2, sel: {} },
     arun: null, // { planKey, steps, idx, log:[], status }
     aui: { open: true },
   };
@@ -70,13 +70,55 @@
   }
   function excelHas(sh, k) { return JQR.restrGroups(sh, k).length > 0; }
 
+  // ---------- Dönem seçimi: sadece işaretli dönemler işlenir ----------
+  // Kayıt: state.aopt.sel[planKey] = seçili dönem indeksleri. Kayıt yoksa → hepsi seçili.
+  function selIdxArr() {
+    const sh = sheet();
+    if (!sh) return [];
+    const stored = state.aopt.sel && state.aopt.sel[planKey()];
+    if (!stored) return sh.periods.map((_, i) => i);
+    return stored.filter((i) => i >= 0 && i < sh.periods.length);
+  }
+  function selSet() { return new Set(selIdxArr()); }
+  function setSel(arr) {
+    const pk = planKey();
+    if (!pk) return;
+    state.aopt.sel = state.aopt.sel || {};
+    state.aopt.sel[pk] = Array.from(new Set(arr)).sort((a, b) => a - b);
+    state.arun = null; // seçim değişti → kayıtlı adımlar geçersiz
+    save(['aopt', 'arun']);
+    render();
+  }
+  function togglePeriod(i, on) {
+    const s = selSet();
+    if (on) s.add(i); else s.delete(i);
+    setSel(Array.from(s));
+  }
+  // Seçili olmayan dönemleri çıkarılmış sheet kopyası (kısıt gruplaması için).
+  function filteredSheet(sh, sel) {
+    if (!sh || sel.size >= sh.periods.length) return sh;
+    const toD = (p) => Date.UTC(p.y, p.m - 1, p.d);
+    const idx = sh.periods.map((_, i) => i).filter((i) => sel.has(i));
+    const fsh = { periods: idx.map((i) => sh.periods[i]), restr: {}, restrRanges: {} };
+    if (sh.restr) ['minStay', 'maxStay', 'release'].forEach((k) => { if (sh.restr[k]) fsh.restr[k] = idx.map((i) => sh.restr[k][i]); });
+    if (sh.restrRanges) {
+      const spans = fsh.periods;
+      const ov = (g) => spans.some((p) => toD(g.end) >= toD(p.start) && toD(g.start) <= toD(p.end));
+      ['minStay', 'maxStay', 'release'].forEach((k) => { const rr = sh.restrRanges[k]; if (rr) { const f = rr.filter(ov); if (f.length) fsh.restrRanges[k] = f; } });
+    }
+    return fsh;
+  }
+
   function buildSteps() {
     const sh = sheet();
     const y = state.settings.year;
     const o = state.aopt;
+    const sel = selSet();
+    const fsh = filteredSheet(sh, sel);
     const steps = [];
     if (o.prices) {
       sh.periods.forEach((p, i) => {
+        if (!sel.has(i)) return; // seçilmeyen dönemi atla
         const eff = JQR.effRange(p.start, p.end, y);
         if (!eff) return; // tamamen geçmişte kalan dönemi atla
         steps.push({
@@ -87,7 +129,7 @@
     }
     ['minStay', 'maxStay', 'release'].forEach((k) => {
       if (!o[k]) return;
-      restrGroupsEff(sh, k).forEach((g) => {
+      restrGroupsEff(fsh, k).forEach((g) => {
         const eff = JQR.effRange(g.start, g.end, y);
         if (!eff) return;
         const ini = JQR.formatDate(eff.start, '');
@@ -515,6 +557,11 @@
     .sum div{margin:1px 0}
     .log{font:11px/1.4 Consolas,monospace;background:#0f1729;color:#d6e2ff;border-radius:5px;padding:6px 8px;max-height:220px;overflow:auto;white-space:pre-wrap}
     .chk{display:flex;gap:6px;align-items:center;font-weight:400}
+    .persel{background:#f4f6fa;border-radius:5px;padding:6px 8px}
+    .perlist{display:grid;gap:2px;max-height:150px;overflow:auto;margin-top:4px}
+    .perrow{display:flex;gap:6px;align-items:center;font-weight:400;cursor:pointer}
+    .perrow.past{opacity:.5;cursor:default}
+    .btn.sm{padding:2px 8px;font-size:11px}
     .credit{text-align:right;font-size:10px;color:#5b6475;border-top:1px solid #e3e7ee;padding-top:6px}
   `;
   function el(tag, attrs, ...kids) {
@@ -623,6 +670,28 @@
       grp('maxStay').length ? el('div', null, 'Max Stay: ' + fmtG('maxStay') + (excelHas(sh, 'maxStay') ? '' : ' (elle)')) : null,
       grp('release').length ? el('div', null, 'Release: ' + fmtG('release') + (excelHas(sh, 'release') ? '' : ' (elle)')) : el('div', { class: 'muted' }, 'Release: Excel\'de yok'),
       el('div', { class: 'muted' }, 'Kontrat başlangıcı: ' + (cs || 'bilinmiyor (Quick Rates bir kez açılınca öğrenilir)'))));
+
+    // Dönem seçimi: sadece işaretli dönemler girilir (varsayılan: hepsi)
+    const selS = selSet();
+    const perBox = el('div', { class: 'persel' });
+    perBox.append(el('div', { class: 'row' },
+      el('label', null, 'Dönemler:'),
+      el('span', { class: 'muted' }, selS.size + '/' + sh.periods.length + ' seçili — sadece işaretliler girilir'),
+      el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setSel(sh.periods.map((_, i) => i)) } }, 'Tümü'),
+      el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setSel([]) } }, 'Hiçbiri')));
+    const perList = el('div', { class: 'perlist' });
+    sh.periods.forEach((p, i) => {
+      const eff = JQR.effRange(p.start, p.end, y);
+      const past = !eff;
+      const lab = 'D' + (i + 1) + ': ' + JQR.formatDate(p.start, y).slice(0, 5) + '–' + JQR.formatDate(p.end, y).slice(0, 5) +
+        (past ? ' (geçmiş — atlanır)' : (eff.clamped ? ' (bugünden)' : ''));
+      perList.append(el('label', { class: 'perrow' + (past ? ' past' : '') },
+        el('input', { type: 'checkbox', checked: selS.has(i), disabled: running || past,
+          on: { change: (e) => togglePeriod(i, e.target.checked) } }),
+        el('span', null, lab)));
+    });
+    perBox.append(perList);
+    bd.append(perBox);
 
     // Excel'de olmayan kısıtlar için elle değer (tüm Excel dönemlerine uygulanır)
     const missing = ['minStay', 'maxStay', 'release'].filter((k) => !excelHas(sh, k));
