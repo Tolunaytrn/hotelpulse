@@ -83,6 +83,24 @@
       </div>
       <div id="empty" class="muted" style="padding:16px;text-align:center"></div>
     </div>
+
+    <div class="card">
+      <strong>Sürüm / Güncelleme bildirimi</strong>
+      <div class="muted">En son sürüm numarasını ve indirme linkini buraya yazın. Eski sürümdeki kullanıcılar panellerinde "Yeni sürüm var — İndir" uyarısı görür.</div>
+      <div id="verMsg"></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:8px">
+        <label style="flex:0 0 auto">Sürüm no
+          <input id="verNo" type="text" placeholder="1.9.3" style="width:90px">
+        </label>
+        <label style="flex:1 1 220px">İndirme linki (zip)
+          <input id="verUrl" type="text" placeholder="https://… (Drive/GitHub vb.)" style="width:100%">
+        </label>
+      </div>
+      <label style="display:block;margin-top:8px">Not (isteğe bağlı)
+        <input id="verNotes" type="text" placeholder="Ne değişti? (kısa)" style="width:100%">
+      </label>
+      <button class="btn sm" style="margin-top:8px" onclick="saveVersion()">Kaydet</button>
+    </div>
   </div>
 
   <div class="foot">Made by Tolunay Turan</div>
@@ -142,6 +160,31 @@ function boot() {
   document.getElementById('chpw').classList.remove('hidden');
   renderTabs();
   load();
+  loadVersion();
+}
+
+async function loadVersion() {
+  try {
+    const v = await rpc('ext_version', {});
+    if (v) {
+      document.getElementById('verNo').value = v.version || '';
+      document.getElementById('verUrl').value = v.url || '';
+      document.getElementById('verNotes').value = v.notes || '';
+    }
+  } catch (e) { /* yoksay */ }
+}
+
+async function saveVersion() {
+  const ver = document.getElementById('verNo').value.trim();
+  const url = document.getElementById('verUrl').value.trim();
+  const notes = document.getElementById('verNotes').value.trim();
+  if (!ver) { msg('verMsg', 'Sürüm numarası boş olamaz (ör. 1.9.4).', 'err'); return; }
+  if (!/^\d+(\.\d+)*$/.test(ver)) { msg('verMsg', 'Sürüm yalnız rakam ve nokta olmalı (ör. 1.9.4).', 'err'); return; }
+  try {
+    const r = await rpc('ext_set_version', { p_pw: PW, p_version: ver, p_url: url, p_notes: notes });
+    if (r && r.ok) msg('verMsg', 'Kaydedildi. Eski sürümdeki kullanıcılar "Yeni sürüm var" uyarısını görecek.', 'ok');
+    else msg('verMsg', 'Kaydedilemedi (yetki?).', 'err');
+  } catch (e) { msg('verMsg', 'Bağlantı hatası: ' + e.message, 'err'); }
 }
 
 function renderTabs() {

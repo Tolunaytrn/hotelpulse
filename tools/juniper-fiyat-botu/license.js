@@ -68,5 +68,24 @@
     return r || { ok: false, net: true };
   }
 
-  window.JQRLic = { check, register, machineId };
+  // Sürüm karşılaştırma: "1.9.10" > "1.9.2"
+  function cmpVer(a, b) {
+    const pa = String(a || '').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '').split('.').map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+  // Güncelleme bilgisi: { update, installed, latest, url, notes }
+  async function updateInfo() {
+    let installed = '';
+    try { installed = chrome.runtime.getManifest().version; } catch (e) { /* yok */ }
+    const r = await ask('version');
+    if (!r || !r.ok || !r.version) return { update: false, installed };
+    return { update: cmpVer(r.version, installed) > 0, installed, latest: r.version, url: r.url || '', notes: r.notes || '' };
+  }
+
+  window.JQRLic = { check, register, machineId, updateInfo };
 })();

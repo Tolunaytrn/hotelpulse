@@ -16,7 +16,7 @@
     plan: null,
     settings: { year: '', dec: ',' },
     bounds: {},
-    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: false, every: 3, v: 2, sel: {} },
+    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: false, autoConfirm: false, every: 3, v: 2, sel: {} },
     arun: null, // { planKey, steps, idx, log:[], status }
     aui: { open: true },
   };
@@ -27,6 +27,7 @@
   let lic = null;        // { status, label, expires_at, offline } — JQRLic.check sonucu
   let licBusy = false;   // izin iste / yeniden kontrol sürerken
   let machineCode = '';  // cihaz kimliği (gösterim için)
+  let upd = null;        // { update, installed, latest, url, notes } — güncelleme bildirimi
 
   async function refreshLic(force) {
     try { lic = await JQRLic.check(force); } catch (e) { lic = { status: 'offline' }; }
@@ -137,7 +138,10 @@
         steps.push({ type: 'restr', kind: k, ini, fin, value: g.value, label: KIND_TITLE[k] + ' ' + g.value + ' gece: ' + ini + ' – ' + fin });
       });
     });
-    if (steps.length) steps.push({ type: 'confirm', label: 'Confirm' });
+    // Confirm yalnız "Bot Confirm'e bassın" açıkken eklenir. Kapalıyken bot
+    // hiç Confirm'e basmaz → ana sayfa yenilenmez → iş tek seferde biter, kullanıcı
+    // en sonda elle Confirm'e basar.
+    if (steps.length && state.aopt.autoConfirm) steps.push({ type: 'confirm', label: 'Confirm' });
     return steps;
   }
 
@@ -461,7 +465,7 @@
         else run0.since = (run0.since || 0) + 1;
         const every = parseInt(state.aopt.every, 10) || 0;
         const next = run0.steps[run0.idx];
-        if (every > 0 && run0.since >= every && next && next.type !== 'confirm') {
+        if (state.aopt.autoConfirm && every > 0 && run0.since >= every && next && next.type !== 'confirm') {
           log('• Ara Confirm (' + run0.since + ' işlem)');
           await stepConfirm();
           log('  ✓ tamam');
@@ -471,35 +475,46 @@
         await save(['arun']);
         await sleep(800); // Juniper'e nefes aldır
       }
-      // Takvimden fiyat kontrolü: tamamen boş kalan dönem varsa onu bir kez tekrar gir.
+      // Takvim kontrolü yalnız otomatik Confirm açıkken yapılır: onaylanmadan fiyat
+      // takvimde görünmediği için, Confirm'i kullanıcı verecekse kontrol anlamsız olur.
       let report = null;
-      for (;;) {
-        if (!run0.steps.some((x) => x.type === 'price' && x.rooms && x.rooms.length)) break;
-        log('• Takvimde fiyat kontrolü');
-        report = await verifyPrices(run0);
-        if (!report.missing.length) { log('  ✓ tüm günlerde fiyat var' + (report.unchecked ? ' (' + report.unchecked + ' gün takvimde görünmediği için kontrol edilemedi)' : '')); break; }
-        report.missing.forEach((m) => log('  ✖ ' + m.label + ': ' + m.detail));
-        const redo = report.missing;
-        if ((run0.retry || 0) >= 1) break;
-        run0.retry = 1;
-        log('  Eksik ' + redo.length + ' dönem bir kez tekrar giriliyor (bir daha denenmez)…');
-        redo.forEach((m) => run0.steps.push({ type: 'price', period: m.period, label: 'Tekrar ' + m.label }));
-        run0.steps.push({ type: 'confirm', label: 'Confirm' });
-        await save(['arun']);
-        while (run0.idx < run0.steps.length) {
-          if (stopReq) fail('Durduruldu.');
-          const step = run0.steps[run0.idx];
-          log('• ' + step.label);
-          if (step.type === 'price') await stepPrice(step, false);
-          else await stepConfirm();
-          log('  ✓ tamam');
-          run0.idx++;
-          if (step.type === 'confirm') run0.safeIdx = run0.idx;
+      if (state.aopt.autoConfirm) {
+        for (;;) {
+          if (!run0.steps.some((x) => x.type === 'price' && x.rooms && x.rooms.length)) break;
+          log('• Takvimde fiyat kontrolü');
+          report = await verifyPrices(run0);
+          if (!report.missing.length) { log('  ✓ tüm günlerde fiyat var' + (report.unchecked ? ' (' + report.unchecked + ' gün takvimde görünmediği için kontrol edilemedi)' : '')); break; }
+          report.missing.forEach((m) => log('  ✖ ' + m.label + ': ' + m.detail));
+          const redo = report.missing;
+          if ((run0.retry || 0) >= 1) break;
+          run0.retry = 1;
+          log('  Eksik ' + redo.length + ' dönem bir kez tekrar giriliyor (bir daha denenmez)…');
+          redo.forEach((m) => run0.steps.push({ type: 'price', period: m.period, label: 'Tekrar ' + m.label }));
+          run0.steps.push({ type: 'confirm', label: 'Confirm' });
           await save(['arun']);
+          while (run0.idx < run0.steps.length) {
+            if (stopReq) fail('Durduruldu.');
+            const step = run0.steps[run0.idx];
+            log('• ' + step.label);
+            if (step.type === 'price') await stepPrice(step, false);
+            else await stepConfirm();
+            log('  ✓ tamam');
+            run0.idx++;
+            if (step.type === 'confirm') run0.safeIdx = run0.idx;
+            await save(['arun']);
+          }
         }
       }
       run0.status = 'done';
-      if (report && report.missing.length) {
+      const nPrice = run0.steps.filter((x) => x.type === 'price').length;
+      if (!state.aopt.autoConfirm) {
+        log('■ Bitti. ' + nPrice + ' dönem girildi — henüz ONAYLANMADI.');
+        message = { type: 'ok', text: '✅ Bitti: ' + nPrice + ' dönemin fiyatları' +
+          ((state.aopt.minStay || state.aopt.release || state.aopt.maxStay) ? ' (+ kısıtlar)' : '') + ' girildi.\n\n' +
+          'Hiçbiri HENÜZ ONAYLANMADI — hepsi "Actions pending to confirm" listesinde bekliyor. ' +
+          'Kontrol edip Juniper\'daki "Confirm" düğmesine basarak onaylayın.\n\n' +
+          '(Bot bilerek Confirm\'e basmadı: böylece sayfa yenilenmedi ve iş tek seferde bitti.)' };
+      } else if (report && report.missing.length) {
         log('■ Bitti, ama bazı günler hâlâ boş.');
         message = { type: 'err', text: 'Her şey girildi ve onaylandı, ancak takvimde şu yerler hâlâ fiyatsız (bir kez tekrar denendi):\n' +
           report.missing.map((m) => '• ' + m.label + ': ' + m.detail).join('\n') +
@@ -637,6 +652,16 @@
     const bd = el('div', { class: 'bd' });
     box.append(bd);
 
+    // Güncelleme bildirimi: yeni sürüm varsa en üstte şerit (lisanstan bağımsız).
+    if (upd && upd.update) {
+      const b = el('div', { class: 'msg warn' },
+        el('b', null, '🔔 Yeni sürüm ' + upd.latest + ' çıktı'), ' (sende ' + (upd.installed || '?') + '). ');
+      if (upd.url) b.append(el('a', { href: upd.url, target: '_blank', rel: 'noopener', style: 'color:#15428B;font-weight:700' }, 'İndir'));
+      else b.append(el('span', null, 'Yöneticiden yeni dosyayı iste.'));
+      if (upd.notes) b.append(el('div', { class: 'muted', style: 'margin-top:3px' }, upd.notes));
+      bd.append(b);
+    }
+
     // Lisans kapısı: aktif değilse otomasyon arayüzü gösterilmez.
     if (!lic || lic.status !== 'active') { renderLicense(bd); return; }
 
@@ -721,11 +746,12 @@
       opt('minStay', '2) Min Stay'),
       grp('maxStay').length ? opt('maxStay', '   Max Stay') : null,
       opt('release', '3) Release'),
-      el('div', { class: 'row' },
-        el('span', null, '4) Her'),
+      opt('autoConfirm', '4) Confirm\'e BOT bassın (kapalı önerilir — sen basarsın, sayfa yenilenmez)'),
+      state.aopt.autoConfirm ? el('div', { class: 'row' },
+        el('span', null, '   Her'),
         el('input', { type: 'text', size: 2, value: String(state.aopt.every), disabled: running,
           on: { change: (e) => { const n = parseInt(e.target.value, 10); state.aopt.every = n > 0 ? n : 0; save(['aopt']); render(); } } }),
-        el('span', null, 'işlemde bir Confirm (0 = sadece en sonda)')),
+        el('span', null, 'işlemde bir Confirm (0 = sadece en sonda)')) : el('div', { class: 'muted' }, '   Confirm kapalı: bot tüm fiyatları girer, sonunda sen "Confirm"e basarsın.'),
       opt('check', 'İlk dönemi kaydetmeden önce durup kontrol ettir (isteğe bağlı)')));
 
     const ar = state.arun && state.arun.planKey === planKey() ? state.arun : null;
@@ -734,12 +760,12 @@
     if (running) {
       if (waitingCheck) btns.append(el('button', { class: 'btn green', on: { click: () => waitingCheck && waitingCheck() } }, 'Devam et (kaydet ve hepsini yap)'));
       btns.append(el('button', { class: 'btn red', on: { click: () => { stopReq = true; if (waitingCheck) waitingCheck(); render(); } } }, stopReq ? 'Durduruluyor…' : 'Durdur'));
+    } else if (canResume) {
+      // Yarıda kalmış iş varsa önce "devam" (kazara baştan başlatmayı önler).
+      btns.append(el('button', { class: 'btn', on: { click: () => run(true) } }, 'Kaldığı yerden devam (' + (ar.idx + 1) + '/' + ar.steps.length + ')'));
+      btns.append(el('button', { class: 'btn sec', on: { click: () => { cancelAutoStart(); run(false); } } }, 'Baştan başlat'));
     } else {
-      btns.append(el('button', { class: 'btn', on: { click: () => {
-        cancelAutoStart();
-        run(false);
-      } } }, 'Başlat'));
-      if (canResume) btns.append(el('button', { class: 'btn sec', on: { click: () => run(true) } }, 'Kaldığı yerden devam (' + (ar.idx + 1) + '/' + ar.steps.length + ')'));
+      btns.append(el('button', { class: 'btn', on: { click: () => { cancelAutoStart(); run(false); } } }, 'Başlat'));
     }
     bd.append(btns);
     if (autoTimer) {
@@ -837,6 +863,8 @@
     render();
     try { machineCode = await JQRLic.machineId(); } catch (e) { /* yoksay */ }
     await refreshLic(false);
+    // Güncelleme bildirimi: en son sürümü sor, yenisi varsa şerit göster.
+    try { upd = await JQRLic.updateInfo(); if (upd && upd.update) render(); } catch (e) { /* yoksay */ }
     // Sayfa açılışında otomatik devam/yenileme YOK: takılı kalan "reload" durumu
     // durdurulur. Kullanıcı hazır olunca "Kaldığı yerden devam"a basar.
     if (state.arun && state.arun.status === 'reload') {

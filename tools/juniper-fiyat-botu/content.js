@@ -110,6 +110,7 @@
   let lic = null;
   let licBusy = false;
   let machineCode = '';
+  let upd = null; // güncelleme bildirimi
 
   async function refreshLic(force) {
     try { lic = await JQRLic.check(force); } catch (e) { lic = { status: 'offline' }; }
@@ -200,6 +201,15 @@
     if (!state.ui.open) return;
     const bd = el('div', { class: 'bd' });
     box.append(bd);
+
+    if (upd && upd.update) {
+      const b = el('div', { class: 'msg warn' },
+        el('b', {}, '🔔 Yeni sürüm ' + upd.latest + ' çıktı'), ' (sende ' + (upd.installed || '?') + '). ');
+      if (upd.url) b.append(el('a', { href: upd.url, target: '_blank', rel: 'noopener', style: 'color:#15428B;font-weight:700' }, 'İndir'));
+      else b.append(el('span', {}, 'Yöneticiden yeni dosyayı iste.'));
+      if (upd.notes) b.append(el('div', { class: 'muted', style: 'margin-top:3px' }, upd.notes));
+      bd.append(b);
+    }
 
     if (!lic || lic.status !== 'active') { renderLicense(bd); return; }
 
@@ -656,5 +666,6 @@
     ready = true;
     JQRLic.machineId().then((m) => { machineCode = m; }).catch(() => {});
     refreshLic(false);
+    JQRLic.updateInfo().then((u) => { upd = u; if (u && u.update) render(); }).catch(() => {});
   });
 })();
