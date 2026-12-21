@@ -801,8 +801,7 @@
       state.arun = null; // yeni Excel = yeni iş; eski ilerleme kullanılmaz
       await save(['plan', 'arun']);
       const p0 = sheets[0].parsed;
-      message = { type: 'ok', text: 'Yeni Excel yüklendi: ' + f.name + ' — ' + p0.periods.length + ' dönem, ' + p0.blocks.length + ' oda' + (p0.format === 'table' ? ' (tablo formatı)' : '') + '.' };
-      scheduleAutoStart();
+      message = { type: 'ok', text: 'Yeni Excel yüklendi: ' + f.name + ' — ' + p0.periods.length + ' dönem, ' + p0.blocks.length + ' oda' + (p0.format === 'table' ? ' (tablo formatı)' : '') + '. Dönemleri seçip "Başlat"a basın.' };
     } catch (e) {
       message = /context invalidated/i.test(e.message)
         ? { type: 'err', text: 'Eklenti güncellendiği için bu sayfanın bağlantısı koptu. Sayfayı F5 ile yenileyip Excel\'i tekrar seçin.' }
