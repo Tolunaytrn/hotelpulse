@@ -626,8 +626,16 @@
         const t = total(baseA, baseKids);
         out[p] = t.v == null ? none(t.why) : { value: t.v, src: t.row.label + ' (toplam)' };
       } else if (p === '') {
-        if (perRoom) out[p] = none('Oda bazlı fiyatta adu için Excel karşılığı belirsiz');
-        else if (single) {
+        if (perRoom) {
+          // Oda bazlı modda "adu" kutusu = tabandan sonraki İLK ek yetişkin farkı
+          // (ör. 2 kişilik tabanda 3. kişi = 3AD − 2AD). 4. kişi vb. 4adu (Adi2)
+          // kutusuna gider. Ayrı bir "3adu" (Adi1) kutusu varsa, ek yetişkinleri o
+          // işler; o zaman bu kutu boş kalır (çift giriş olmasın).
+          if (single) out[p] = none('Single odada ek yetişkin yok');
+          else if (prefixes.includes('Adi1')) out[p] = none('Ek yetişkin 3adu/4adu kutusunda');
+          else if (findRow(block, baseA + 1, baseKids, bands)) out[p] = diff(baseA + 1, baseKids, baseA, baseKids);
+          else out[p] = none('Excel\'de "' + occName(baseA + 1, baseKids) + '" satırı yok');
+        } else if (single) {
           const t = total(1, []);
           out[p] = t.v == null ? none(t.why) : { value: t.v, src: t.row.label };
         } else {
