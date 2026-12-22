@@ -16,7 +16,7 @@
     plan: null,
     settings: { year: '', dec: ',' },
     bounds: {},
-    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: false, autoConfirm: false, every: 3, v: 2, sel: {} },
+    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: false, autoConfirm: false, every: 3, v: 2, sel: {}, rsel: {} },
     arun: null, // { planKey, steps, idx, log:[], status }
     aui: { open: true },
   };
@@ -95,6 +95,32 @@
     if (on) s.add(i); else s.delete(i);
     setSel(Array.from(s));
   }
+
+  // Oda seçimi: state.aopt.rsel[planKey] = seçili Excel blok indeksleri. Kayıt yoksa → hepsi.
+  // Seçim Juniper odası ekranda gösterilir ama arkada Excel bloğuna göre tutulur; bot yalnızca
+  // seçili bloğa eşleşen Juniper odalarını doldurur, diğerlerine dokunmaz.
+  function rselIdxArr() {
+    const sh = sheet();
+    if (!sh) return [];
+    const stored = state.aopt.rsel && state.aopt.rsel[planKey()];
+    if (!stored) return sh.blocks.map((_, i) => i);
+    return stored.filter((i) => i >= 0 && i < sh.blocks.length);
+  }
+  function rselSet() { return new Set(rselIdxArr()); }
+  function setRsel(arr) {
+    const pk = planKey();
+    if (!pk) return;
+    state.aopt.rsel = state.aopt.rsel || {};
+    state.aopt.rsel[pk] = Array.from(new Set(arr)).sort((a, b) => a - b);
+    state.arun = null; // seçim değişti → kayıtlı adımlar geçersiz
+    save(['aopt', 'arun']);
+    render();
+  }
+  function toggleRoom(i, on) {
+    const s = rselSet();
+    if (on) s.add(i); else s.delete(i);
+    setRsel(Array.from(s));
+  }
   // Seçili olmayan dönemleri çıkarılmış sheet kopyası (kısıt gruplaması için).
   function filteredSheet(sh, sel) {
     if (!sh || sel.size >= sh.periods.length) return sh;
@@ -116,14 +142,18 @@
     const o = state.aopt;
     const sel = selSet();
     const fsh = filteredSheet(sh, sel);
+    // Oda seçimi: hepsi seçiliyse onlyBlocks=null (tüm odalar); değilse seçili blok indeksleri.
+    const rsel = rselSet();
+    const onlyBlocks = rsel.size >= sh.blocks.length ? null : Array.from(rsel).sort((a, b) => a - b);
     const steps = [];
-    if (o.prices) {
+    // onlyBlocks boş dizi ise hiç oda seçili değil → fiyat adımı üretme (kullanıcı hiç oda seçmemiş).
+    if (o.prices && !(onlyBlocks && onlyBlocks.length === 0)) {
       sh.periods.forEach((p, i) => {
         if (!sel.has(i)) return; // seçilmeyen dönemi atla
         const eff = JQR.effRange(p.start, p.end, y);
         if (!eff) return; // tamamen geçmişte kalan dönemi atla
         steps.push({
-          type: 'price', period: i,
+          type: 'price', period: i, onlyBlocks: onlyBlocks,
           label: 'Fiyat ' + (i + 1) + '/' + sh.periods.length + ': ' + JQR.formatDate(eff.start, '') + ' – ' + JQR.formatDate(eff.end, '') + (eff.clamped ? ' (bugünden)' : ''),
         });
       });
@@ -258,17 +288,18 @@
     }
     let frame = o.frame;
 
-    const r = await callQr(frame, 'fill', { period: step.period }, 60000);
+    const r = await callQr(frame, 'fill', { period: step.period, onlyBlocks: step.onlyBlocks }, 60000);
     if (!r.ok) fail(r.error === 'timeout' ? 'Fiyatlar doldurulamadı (yanıt yok).' : r.error);
     let info = r.written + ' kutu yazıldı';
     if (r.missing) info += ', ' + r.missing + ' boş';
+    if (r.deselected && r.deselected.length) info += ', ' + r.deselected.length + ' oda atlandı';
     if (r.skipped && r.skipped.length) info += ', eşleşmeyen oda: ' + r.skipped.length;
     if (r.suspicious && r.suspicious.length) info += ', şüpheli: ' + r.suspicious.length;
-    log('  ' + info);
+    if (r.fallback) info += ' (yedek yol)';
+    step.note = info; // "✓" satırında gösterilir (ayrı satır kalabalığı olmasın)
     if (r.written === 0) fail('Hiç fiyat yazılmadı. Oda eşleştirmesini Quick Rates panelinden kontrol edin.');
     step.rooms = r.roomIds || [];
     state.roomNames = Object.assign(state.roomNames || {}, r.roomNames || {});
-    log('  Tarih: ' + r.ini + ' – ' + r.fin + (r.fallback ? ' (yedek yolla yazıldı)' : ''));
 
     if (isFirst && state.aopt.check) {
       log('  Kontrol için durdu. Quick Rates penceresindeki kutuları kontrol edin, sonra "Devam et"e basın.');
@@ -287,7 +318,9 @@
     if (!closed) fail('Save changes sonrası Quick Rates penceresi kapanmadı. Penceredeki uyarıyı kontrol edin.');
     await waitFor(async () => { const s = await callMain('state'); return s.ok && s.msg && s.msg.buttons.length; }, 15000);
     const txt = await closeMsg('Kayıt');
-    if (txt) log('  ' + txt);
+    // Juniper'ın genel "Action performed successfully" mesajını loglamayız (✓ zaten başarıyı
+    // gösteriyor). Sadece olağan dışı bir metin varsa göster.
+    if (txt && !/success|correct|performed|işlem.*gerçekle|başar/i.test(txt)) log('  ' + txt);
     const after = await waitFor(async () => { const n = await pending(); return n > before ? n : null; }, 15000);
     if (!after) fail('Kayıt bekleyen işlemlere eklenmedi (önce ' + before + ', sonra ' + (await pending()) + ').');
   }
@@ -456,7 +489,7 @@
         if (step.type === 'price') { await stepPrice(step, firstPrice); firstPrice = false; }
         else if (step.type === 'restr') await stepRestr(step);
         else if (step.type === 'confirm') await stepConfirm();
-        log('  ✓ tamam');
+        log('  ✓ ' + (step.note || 'tamam'));
         run0.idx++;
         if (step.type === 'confirm') run0.safeIdx = run0.idx;
         run0.fails = 0;
@@ -576,6 +609,9 @@
     .perlist{display:grid;gap:2px;max-height:150px;overflow:auto;margin-top:4px}
     .perrow{display:flex;gap:6px;align-items:center;font-weight:400;cursor:pointer}
     .perrow.past{opacity:.5;cursor:default}
+    .det{margin-top:3px}
+    .det>summary{cursor:pointer;color:#15428B;font-weight:600;list-style:revert}
+    .det[open]>summary{margin-bottom:2px}
     .btn.sm{padding:2px 8px;font-size:11px}
     .credit{text-align:right;font-size:10px;color:#5b6475;border-top:1px solid #e3e7ee;padding-top:6px}
   `;
@@ -688,13 +724,16 @@
     const grp = (k) => restrGroupsEff(sh, k);
     const fmtG = (k) => grp(k).map((g) => g.value + ' (' + JQR.formatDate(g.start, y).slice(0, 5) + '–' + JQR.formatDate(g.end, y).slice(0, 5) + ')').join(', ');
     const cs = contractStart();
+    // Üstte kısa özet; Min Stay / Release / kontrat başlangıcı detayları "Detay" altında katlanır.
     bd.append(el('div', { class: 'sum' },
       el('div', null, el('b', null, state.plan.fileName)),
       el('div', null, 'Fiyat: ' + sh.periods.length + ' dönem, ' + JQR.formatDate(p0.start, y) + ' – ' + JQR.formatDate(pN.end, y) + ', ' + sh.blocks.length + ' oda bloğu'),
-      grp('minStay').length ? el('div', null, 'Min Stay: ' + fmtG('minStay') + (excelHas(sh, 'minStay') ? '' : ' (elle)')) : el('div', { class: 'muted' }, 'Min Stay: Excel\'de yok'),
-      grp('maxStay').length ? el('div', null, 'Max Stay: ' + fmtG('maxStay') + (excelHas(sh, 'maxStay') ? '' : ' (elle)')) : null,
-      grp('release').length ? el('div', null, 'Release: ' + fmtG('release') + (excelHas(sh, 'release') ? '' : ' (elle)')) : el('div', { class: 'muted' }, 'Release: Excel\'de yok'),
-      el('div', { class: 'muted' }, 'Kontrat başlangıcı: ' + (cs || 'bilinmiyor (Quick Rates bir kez açılınca öğrenilir)'))));
+      el('details', { class: 'det' },
+        el('summary', null, 'Detay (Min Stay / Release / kontrat)'),
+        grp('minStay').length ? el('div', null, 'Min Stay: ' + fmtG('minStay') + (excelHas(sh, 'minStay') ? '' : ' (elle)')) : el('div', { class: 'muted' }, 'Min Stay: Excel\'de yok'),
+        grp('maxStay').length ? el('div', null, 'Max Stay: ' + fmtG('maxStay') + (excelHas(sh, 'maxStay') ? '' : ' (elle)')) : null,
+        grp('release').length ? el('div', null, 'Release: ' + fmtG('release') + (excelHas(sh, 'release') ? '' : ' (elle)')) : el('div', { class: 'muted' }, 'Release: Excel\'de yok'),
+        el('div', { class: 'muted' }, 'Kontrat başlangıcı: ' + (cs || 'bilinmiyor (Quick Rates bir kez açılınca öğrenilir)')))));
 
     // Dönem seçimi: sadece işaretli dönemler girilir (varsayılan: hepsi)
     const selS = selSet();
@@ -717,6 +756,26 @@
     });
     perBox.append(perList);
     bd.append(perBox);
+
+    // Oda seçimi: sadece işaretli odalar (Excel blokları) girilir; varsayılan hepsi.
+    // Kontratta yalnızca bir oda değiştiyse, sadece onu seçip diğerlerine dokunmadan girebilirsiniz.
+    const rselS = rselSet();
+    const roomBox = el('div', { class: 'persel' });
+    roomBox.append(el('div', { class: 'row' },
+      el('label', null, 'Odalar:'),
+      el('span', { class: 'muted' }, rselS.size + '/' + sh.blocks.length + ' seçili — sadece işaretliler girilir'),
+      el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setRsel(sh.blocks.map((_, i) => i)) } }, 'Tümü'),
+      el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setRsel([]) } }, 'Hiçbiri')));
+    const roomList = el('div', { class: 'perlist' });
+    sh.blocks.forEach((b, i) => {
+      roomList.append(el('label', { class: 'perrow' },
+        el('input', { type: 'checkbox', checked: rselS.has(i), disabled: running,
+          on: { change: (e) => toggleRoom(i, e.target.checked) } }),
+        el('span', null, b.name || ('Oda ' + (i + 1)))));
+    });
+    roomBox.append(roomList);
+    roomBox.append(el('div', { class: 'muted', style: 'margin-top:3px' }, 'İsimler kontrattaki (Excel) oda adları; bot bunları Juniper odalarıyla eşleştirir. İşaretsiz odalara dokunulmaz.'));
+    bd.append(roomBox);
 
     // Excel'de olmayan kısıtlar için elle değer (tüm Excel dönemlerine uygulanır)
     const missing = ['minStay', 'maxStay', 'release'].filter((k) => !excelHas(sh, k));

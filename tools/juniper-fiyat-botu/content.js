@@ -516,7 +516,7 @@
     });
   }
 
-  async function fill() {
+  async function fill(onlyBlocks) {
     const sheet = currentSheet();
     if (!sheet) return { ok: false, error: 'Excel yüklenmemiş.' };
     const parsed = sheet.parsed;
@@ -572,12 +572,16 @@
     const roomIds = [];
     const roomNames = {};
     const skipped = [];
+    const deselected = [];
     const suspicious = [];
+    const onlySet = Array.isArray(onlyBlocks) ? new Set(onlyBlocks) : null;
     rooms.forEach((room) => {
       const rf = (fields[room.id] || {})[reg];
       if (!rf) return;
       const bi = map[room.id].block;
       if (bi === null) { skipped.push(room.name); return; }
+      // Oda seçimi: seçili olmayan bloğa eşleşen odaya hiç dokunma (mevcut fiyatı korunur).
+      if (onlySet && !onlySet.has(bi)) { deselected.push(room.name); return; }
       if (!room.checkbox.checked) room.checkbox.click();
       const vals = JQR.valuesFor(room, parsed.blocks[bi], pIdx, Object.keys(rf), bands);
       const adu = vals[''] && vals[''].value;
@@ -614,7 +618,7 @@
     text += '\n\nKutunun üzerine gelince değerin Excel\'de nereden alındığı görünür.';
     message = { type: warnings.length || missing ? 'warn' : 'ok', text };
     render();
-    return { ok: true, ini, fin, written, missing, skipped, suspicious, warnings, roomIds, roomNames, fallback: !!dr.fallback };
+    return { ok: true, ini, fin, written, missing, skipped, deselected, suspicious, warnings, roomIds, roomNames, fallback: !!dr.fallback };
   }
 
   // ---------- Otomatik mod (takvim sayfasındaki yönetici panelden gelen komutlar) ----------
@@ -633,7 +637,7 @@
         if (s.jqr_settings) state.settings = Object.assign(state.settings, s.jqr_settings);
         state.ui.period = d.period;
         state.ui.planKey = planKey();
-        const r = await fill();
+        const r = await fill(d.onlyBlocks);
         reply(r || { ok: false, error: 'Doldurulamadı.' });
       } catch (e) {
         reply({ ok: false, error: String(e && e.message ? e.message : e) });
