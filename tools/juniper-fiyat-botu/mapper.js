@@ -34,8 +34,12 @@
   JQR.parseOcc = function (label) {
     const raw = String(label);
     const l = raw.toLowerCase();
-    if (/^\s*(pp|max\b|day|release|min|calc|basis)/.test(l)) return null;
+    // "P.P.P.D" (kişi başı/gün) satırları bilgilendirme amaçlıdır; gerçek DBL toplamıyla çakışmasın.
+    if (/^\s*(p\s*\.?\s*p\s*\.?\s*p|per ?person|pp|max\b|day|release|min|calc|basis)/.test(l)) return null;
     const noPar = l.replace(/\([^)]*\)/g, ' ');
+    // "2+1 CHD" / "1+2 CHD" biçimi: yetişkin sayısı + çocuk sayısı.
+    const mAK = noPar.match(/(\d)\s*\+\s*(\d)\s*(chd|child|children|[çc]ocuk)\b/);
+    if (mAK) return { a: parseInt(mAK[1], 10), k: parseInt(mAK[2], 10), ranges: parseRanges(raw) };
     let a = null;
     if (/\b(single|sgl|sng)\b/.test(noPar)) a = 1;
     else if (/\b(double|dbl)\b/.test(noPar)) a = 2;
@@ -302,6 +306,8 @@
   JQR.parseRateSheet = function (rows) {
     let hdr = -1;
     let dateCols = [];
+    let singleCell = false;
+    // 1) Başlangıç bir satırda, bitiş hemen alttaki satırda (iki satır).
     for (let r = 0; r < rows.length - 1 && hdr < 0; r++) {
       const cols = [];
       (rows[r] || []).forEach((v, c) => {
@@ -309,24 +315,48 @@
       });
       if (cols.length >= 2) { hdr = r; dateCols = cols; }
     }
-    if (hdr < 0) throw new Error('Excel\'de dönem tarihlerinin olduğu satır bulunamadı (başlangıç ve bitiş tarihleri alt alta olmalı).');
+    // 2) Bulunamazsa: tek hücrede "başlangıç (alt satır) bitiş" aralığı (ör. "07.06.2027\n15.06.2027").
+    if (hdr < 0) {
+      for (let r = 0; r < rows.length && hdr < 0; r++) {
+        const cols = [];
+        (rows[r] || []).forEach((v, c) => {
+          if (c > 0 && typeof v === 'string' && dateRange(v)) cols.push(c);
+        });
+        if (cols.length >= 2) { hdr = r; dateCols = cols; singleCell = true; }
+      }
+    }
+    if (hdr < 0) throw new Error('Excel\'de dönem tarihlerinin olduğu satır bulunamadı (başlangıç ve bitiş tarihleri alt alta ya da tek hücrede aralık olmalı).');
 
-    const periods = dateCols.map((c) => ({
-      col: c,
-      start: serialToParts(rows[hdr][c]),
-      end: serialToParts(rows[hdr + 1][c]),
-    }));
+    const periods = dateCols.map((c) => {
+      if (singleCell) { const dr = dateRange(String(rows[hdr][c])); return { col: c, start: dr.a, end: dr.b }; }
+      return { col: c, start: serialToParts(rows[hdr][c]), end: serialToParts(rows[hdr + 1][c]) };
+    });
     const firstCol = Math.min(...dateCols);
-    let mealPlan = String((rows[hdr] || [])[0] || '').trim();
+    const dataStart = singleCell ? hdr + 1 : hdr + 2;
+    // Etiket sütunu: tarih sütunlarından önceki, en çok metin içeren sütun.
+    // (Bazı kontratlarda 0. sütun boştur, oda/doluluk adları 1. sütunda olur.)
+    let labelCol = 0;
+    {
+      let bestCount = -1;
+      for (let c = 0; c < Math.max(firstCol, 1); c++) {
+        let n = 0;
+        for (let r = dataStart; r < rows.length; r++) {
+          const v = (rows[r] || [])[c];
+          if (typeof v === 'string' && v.trim() && !dateRange(v)) n++;
+        }
+        if (n > bestCount) { bestCount = n; labelCol = c; }
+      }
+    }
+    let mealPlan = String((rows[hdr] || [])[labelCol] || '').trim();
 
     const blocks = [];
     const restr = { release: null, minStay: null, maxStay: null };
     let cur = null;
-    for (let r = hdr + 2; r < rows.length; r++) {
+    for (let r = dataStart; r < rows.length; r++) {
       const row = rows[r] || [];
-      const label = String(row[0] == null ? '' : row[0]).replace(/\s+/g, ' ').trim();
+      const label = String(row[labelCol] == null ? '' : row[labelCol]).replace(/\s+/g, ' ').trim();
       if (!label) continue;
-      if (/a[cç][iı]klama|^remarks?\b|^notes?\b/i.test(label)) break;
+      if (/a[cç][iı]klama|^remarks?\b|^notes?\b|^general ?notes?|^early ?booking|^allot?ment\b|kontenjan/i.test(label)) break;
       const num = (c) => (typeof row[c] === 'number' ? Math.round(row[c] * 100) / 100 : null);
       const vals = periods.map((p) => num(p.col));
       const hasNums = vals.some((v) => v !== null);
@@ -347,7 +377,7 @@
         cur.rows.push({ label: label + (occ.ranges.length ? ' [' + occ.ranges.map((x) => x.lo + '-' + x.hi).join(' / ') + ']' : ''), ...occ, v: vals });
         continue;
       }
-      if (occ || /^\s*(pp|max\b|day|release|min|calc|basis|currency)/i.test(label)) continue;
+      if (occ || /^\s*(p\s*\.?\s*p\s*\.?\s*p|per ?person|pp|max\b|day|release|min|calc|basis|currency)/i.test(label)) continue;
       if (/inclusive|board|pansiyon/i.test(label) && !hasNums && !blocks.length) { mealPlan = mealPlan || label; continue; }
       cur = { name: label, rows: [] };
       blocks.push(cur);
