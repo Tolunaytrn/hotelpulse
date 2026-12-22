@@ -334,19 +334,18 @@
       });
       const firstCol = Math.min(...dateCols);
       const dataStart = singleCell ? hdr + 1 : hdr + 2;
-      // Etiket sütunu: tarih sütunlarından önceki, en çok metin içeren sütun.
-      // (Bazı kontratlarda 0. sütun boştur, oda/doluluk adları 1. sütunda olur.)
+      // Etiket sütunu: NORMALDE 0. sütun (1.9.4 davranışı). Yalnızca 0. sütun veri
+      // bölgesinde tamamen boşsa (DRAGUT gibi) metin içeren İLK sonraki sütuna geç.
+      // Böylece "en çok metinli sütun" seçimi pansiyon/not sütununu etiket sanıp
+      // odaları aynılaştırmaz.
       let labelCol = 0;
-      {
-        let bestCount = -1;
-        for (let c = 0; c < Math.max(firstCol, 1); c++) {
-          let n = 0;
-          for (let r = dataStart; r < rows.length; r++) {
-            const v = (rows[r] || [])[c];
-            if (typeof v === 'string' && v.trim() && !dateRange(v)) n++;
-          }
-          if (n > bestCount) { bestCount = n; labelCol = c; }
+      for (let c = 0; c < Math.max(firstCol, 1); c++) {
+        let n = 0;
+        for (let r = dataStart; r < rows.length; r++) {
+          const v = (rows[r] || [])[c];
+          if (typeof v === 'string' && v.trim() && !dateRange(v)) n++;
         }
+        if (n > 0) { labelCol = c; break; }
       }
       let mealPlan = String((rows[hdr] || [])[labelCol] || '').trim();
 
@@ -734,8 +733,26 @@
         const n = parseInt(m[2], 10);
         // n. çocuk: (n çocuklu toplam) − (n−1 çocuklu toplam). Taban satırında zaten
         // n çocuk varsa o çocuk oda fiyatına dahildir.
-        if (n <= baseKids.length) out[p] = none('Çocuk ' + n + ' oda fiyatına dahil (' + occName(baseA, baseKids) + ')');
-        else out[p] = diff(baseA, Array(n).fill(band), baseA, Array(n - 1).fill(band));
+        if (n <= baseKids.length) {
+          out[p] = none('Çocuk ' + n + ' oda fiyatına dahil (' + occName(baseA, baseKids) + ')');
+        } else {
+          let res = diff(baseA, Array(n).fill(band), baseA, Array(n - 1).fill(band));
+          // Aynı banttan 2 çocuklu satır yoksa, karışık bantlı satırdan çöz.
+          // Ör. "(0-5,99) (6-11,99)" = 1 A + 1 B çocuk. 2. A çocuğu farkı = (A+B toplam) −
+          // (yalnız B çocuk); 2. B çocuğu farkı = (A+B toplam) − (yalnız A çocuk).
+          if (res.value == null && n === 2) {
+            for (const ob of bands.map((x) => x.band).filter((x) => x !== band)) {
+              let t2 = total(baseA, [band, ob]);
+              if (t2.v == null) t2 = total(baseA, [ob, band]);
+              const t1 = total(baseA, [ob]);
+              if (t2.v != null && t1.v != null && t2.row !== t1.row) {
+                res = { value: r2(t2.v - t1.v), src: t2.row.label + ' (' + t2.v + ') − ' + t1.row.label + ' (' + t1.v + ')' };
+                break;
+              }
+            }
+          }
+          out[p] = res;
+        }
       } else {
         out[p] = none('Bu kutu türü bot tarafından tanınmıyor');
       }
