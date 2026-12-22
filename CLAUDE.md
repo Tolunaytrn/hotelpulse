@@ -22,3 +22,10 @@ ve sadece yönetici ile "Test oteli" (`features.beta`) işaretli oteller giriş 
 ## Veritabanı
 Beta ve canlı aynı Supabase projesini kullanır. Şema değişiklikleri sadece ekleme
 şeklinde yapılır (yeni kolon/tablo); canlı sürümün kullandığı hiçbir şey silinmez.
+
+## Yedekler
+- Her gece 03:30 (TR) `hp_backup.take_snapshot('daily')` (pg_cron `hp-daily-backup`) tüm otel verilerini
+  `hp_backup.snapshots` tablosuna JSON olarak alır. Saklama: günlük 14 gün, Pazar yedekleri 12 hafta, elle alınanlar 90 gün.
+- `hp_backup` şeması API'ye kapalıdır (anon/authenticated erişemez). Geri yükleme SQL ile yapılır,
+  ör. `jsonb_populate_recordset(null::public.reviews, payload->'reviews')`.
+- Bu yedek aynı veritabanındadır; projenin tamamen kaybına karşı korumaz.
