@@ -649,6 +649,14 @@
           </span>
         </button>
 
+        <button onclick="switchMainTab('inbox')" id="main-tab-inbox" data-feature-gate="inbox" data-feature-staff="1" class="gm-only-nav hidden w-full flex items-center justify-between px-3 py-2.5 rounded text-slate-300 hover:bg-slate-900 hover:text-white transition">
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+            Gelen Mesajlar <span class="px-1 py-px rounded bg-violet-500/20 text-violet-300 text-[9px] font-bold">BETA</span>
+          </span>
+          <span id="tab-inbox-count" class="hidden px-1.5 py-0.5 text-[10px] rounded bg-rose-600 text-white font-bold tabular-nums">0</span>
+        </button>
+
         <button onclick="switchMainTab('finance')" id="main-tab-finance" data-feature-gate="finance" class="gm-only-nav hidden w-full flex items-center justify-between px-3 py-2.5 rounded text-slate-300 hover:bg-slate-900 hover:text-white transition">
           <span class="flex items-center gap-2.5">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
@@ -1301,6 +1309,24 @@
         </div>
 
         <!-- ========================================================= -->
+        <!-- 9. GELEN MESAJLAR (WhatsApp + Outlook) — özellik anahtarı: inbox -->
+        <!-- ========================================================= -->
+        <div id="panel-inbox" class="hidden space-y-4">
+          <div class="bg-white p-4 sm:p-5 rounded-md border border-slate-200 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="font-semibold text-slate-900 text-sm">Gelen Mesajlar <span class="ml-1 px-1.5 py-0.5 text-[9px] rounded bg-violet-100 text-violet-800 font-bold align-middle">BETA</span></h2>
+                <p class="text-[11px] text-slate-500 mt-0.5">WhatsApp hattına ve bağlı Outlook adreslerine gelen mesajlar. Yapay zekâ departmanı ve özeti çıkarır; tek tıkla iş emrine çevirin.</p>
+              </div>
+              <button onclick="inboxSyncNow()" id="inbox-sync-btn" class="px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">Şimdi kontrol et</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]" id="inbox-filters"></div>
+          </div>
+          <div id="inbox-list" class="space-y-2"></div>
+          <div id="inbox-connections" class="hidden bg-white p-4 sm:p-5 rounded-md border border-slate-200 space-y-3"></div>
+        </div>
+
+        <!-- ========================================================= -->
         <!-- 8. FİNANS & PERFORMANS (USALI) — özellik anahtarı: finance -->
         <!-- ========================================================= -->
         <div id="panel-finance" class="hidden space-y-4">
@@ -1453,7 +1479,8 @@
       frontoffice: "Ön Büro Vardiya Defteri & Kayıp Eşya",
       reviews: "Yorum & İtibar Yönetimi",
       reports: "Departman Karnesi & Kurumsal PDF Raporu",
-      finance: "Finans & Performans (Beta)"
+      finance: "Finans & Performans (Beta)",
+      inbox: "Gelen Mesajlar (Beta)"
     };
 
     document.getElementById('occ-date').value = localIsoDate();
@@ -1787,6 +1814,9 @@
             hpRtTimer = setTimeout(() => {
               if (currentHotel && String(currentHotel.id) === String(hotelId)) pullLatestHotelStateFromCloud(hotelId, true);
             }, 300);
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'inbox_messages', filter: 'hotel_id=eq.' + hotelId }, (payload) => {
+            try { hpOnInboxChange(payload); } catch (e) { console.warn(e); }
           })
           .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reviews', filter: 'hotel_id=eq.' + hotelId }, () => {
             hpNewRevCount++;
@@ -2236,8 +2266,9 @@
     }
 
     function switchMainTab(tabName) {
-      const tabs = ['overview', 'inhouse', 'dailyops', 'crm', 'frontoffice', 'reviews', 'reports', 'finance'];
+      const tabs = ['overview', 'inhouse', 'dailyops', 'crm', 'frontoffice', 'reviews', 'reports', 'finance', 'inbox'];
       if (tabName === 'finance') { if (!hasFeature('finance') || activeStaffDept) tabName = 'overview'; else setTimeout(loadFinance, 0); }
+      if (tabName === 'inbox') { if (!hasFeature('inbox')) tabName = 'overview'; else setTimeout(() => loadInbox(), 0); }
       tabs.forEach(t => {
         const panel = document.getElementById('panel-' + t);
         const btn = document.getElementById('main-tab-' + t);
@@ -2329,7 +2360,8 @@
     const FEATURES = [
       { key: 'beta', label: 'Test oteli', hint: 'Deneme sitesine (/beta) bu otelle giriş yapılabilir.' },
       { key: 'finance', label: 'Finans & Performans', hint: 'Aylık gelir-gider (USALI), GOP, RevPAR ve HotelPulse Skoru. Sadece GM görür.' },
-      { key: 'forecast', label: 'Forecast', hint: 'Geliştiriliyor. Açık olsa da henüz bir ekranı yok.' }
+      { key: 'forecast', label: 'Forecast', hint: 'Geliştiriliyor. Açık olsa da henüz bir ekranı yok.' },
+      { key: 'inbox', label: 'Gelen Mesajlar', hint: 'WhatsApp hattı ve Outlook e-postaları sisteme düşer, iş emrine çevrilir. Birim şefleri kendi birimlerinin mesajlarını görür.' }
     ];
     const IS_BETA_SITE = /\/beta(\/|$|\/index\.html)/.test(location.pathname);
     const LIVE_SITE_URL = location.pathname.replace(/\/beta(\/.*)?$/, '/');
@@ -2358,7 +2390,8 @@
     // data-feature-gate="anahtar" olan öğeler sadece o özellik açık otellerde (ve GM'e) görünür
     function applyFeatureGates() {
       document.querySelectorAll('[data-feature-gate]').forEach(el => {
-        el.classList.toggle('hidden', !!activeStaffDept || !hasFeature(el.dataset.featureGate));
+        const staffOk = el.dataset.featureStaff === '1';
+        el.classList.toggle('hidden', (!!activeStaffDept && !staffOk) || !hasFeature(el.dataset.featureGate));
       });
     }
     function applyBetaChrome() {
@@ -2497,6 +2530,8 @@
         }
       }, 15000);
       hpStartLiveSync(currentHotel.id);
+      inboxMessages = []; inboxLoadedFor = null;
+      if (hasFeature('inbox')) setTimeout(() => loadInbox(true), 800);
 
       const gmElements = document.querySelectorAll('.gm-only-nav');
       if (activeStaffDept) {
@@ -2507,6 +2542,8 @@
         }
         const revBtn = document.getElementById('main-tab-reviews');
         if (revBtn) revBtn.classList.remove('hidden');
+        const inboxBtn = document.getElementById('main-tab-inbox');
+        if (inboxBtn) inboxBtn.classList.toggle('hidden', !hasFeature('inbox'));
         const syncBar = document.getElementById('reviews-sync-toolbar');
         if (syncBar) syncBar.classList.add('hidden');
         document.getElementById('dept-phones-card').classList.add('hidden');
@@ -3512,6 +3549,243 @@
       if (t.createdDateStr && t.createdTimeStr) return `${t.createdDateStr} • ${t.createdTimeStr}`;
       const d = new Date(t.createdAt || Date.now());
       return `${d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' })} • ${d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+
+
+    // =========================================================
+    // GELEN MESAJLAR (WhatsApp + Outlook) — sunucu: hp-inbox
+    // =========================================================
+    let inboxMessages = [], inboxLoadedFor = null, inboxFilter = 'new', inboxChannel = 'ALL', inboxLoading = false;
+    const inboxOpenForms = new Set(), inboxExpanded = new Set();
+    function inboxVisible(m) {
+      if (!activeStaffDept) return true;
+      return hpSameDept(m.dept || 'Genel', activeStaffDept);
+    }
+    async function inboxCall(op, extra = {}) {
+      const { data, error } = await sb.functions.invoke('hp-inbox', { body: { op, hotel_id: currentHotel.id, ...extra } });
+      if (error) {
+        let msg = error.message;
+        try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch (_) {}
+        throw new Error(msg);
+      }
+      if (data && data.error) throw new Error(data.error);
+      return data;
+    }
+    async function loadInbox(force = false) {
+      if (!currentHotel || !hasFeature('inbox') || inboxLoading) return;
+      if (!force && inboxLoadedFor === currentHotel.id) { renderInbox(); return; }
+      inboxLoading = true;
+      try {
+        const { data, error } = await sb.from('inbox_messages').select('*').eq('hotel_id', currentHotel.id).order('received_at', { ascending: false }).limit(300);
+        if (error) { showToast('Mesajlar alınamadı: ' + error.message); return; }
+        inboxMessages = (data || []).map(r => ({ ...r, _notified: true }));
+        inboxLoadedFor = currentHotel.id;
+      } finally { inboxLoading = false; }
+      renderInbox();
+      if (!activeStaffDept) renderInboxConnections();
+    }
+    function inboxUpdateBadge() {
+      const el = document.getElementById('tab-inbox-count');
+      if (!el) return;
+      const n = inboxMessages.filter(m => m.status === 'new' && inboxVisible(m)).length;
+      el.textContent = n; el.classList.toggle('hidden', !n);
+    }
+    function setInboxFilter(f) { inboxFilter = f; renderInbox(); }
+    function setInboxChannel(c) { inboxChannel = c; renderInbox(); }
+    function inboxTimeTxt(iso) {
+      const d = new Date(iso); if (isNaN(d)) return '';
+      const today = new Date(); const same = d.toDateString() === today.toDateString();
+      const y = new Date(today); y.setDate(y.getDate() - 1);
+      const t = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      if (same) return 'Bugün ' + t;
+      if (d.toDateString() === y.toDateString()) return 'Dün ' + t;
+      return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) + ' ' + t;
+    }
+    function renderInbox() {
+      const listEl = document.getElementById('inbox-list');
+      if (!listEl) return;
+      inboxUpdateBadge();
+      const vis = inboxMessages.filter(inboxVisible);
+      const cnt = k => vis.filter(m => k === 'all' ? m.status !== 'bulk' : m.status === k).length;
+      const chip = (k, l) => `<button onclick="setInboxFilter('${k}')" class="px-2.5 py-1 rounded-full border font-semibold ${inboxFilter === k ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}">${l} <span class="tabular-nums opacity-70">${cnt(k)}</span></button>`;
+      const chch = (k, l) => `<button onclick="setInboxChannel('${k}')" class="px-2 py-1 rounded font-semibold ${inboxChannel === k ? 'text-slate-900 underline underline-offset-4' : 'text-slate-500 hover:text-slate-800'}">${l}</button>`;
+      document.getElementById('inbox-filters').innerHTML = chip('new', 'Yeni') + chip('ticket', 'İş emrine çevrilen') + chip('done', 'Tamamlanan') + chip('all', 'Tümü') + chip('bulk', 'Toplu / bülten') + chip('ignored', 'Yok sayılan')
+        + '<span class="mx-1 text-slate-300">|</span>' + chch('ALL', 'Tüm kanallar') + chch('whatsapp', 'WhatsApp') + chch('email', 'E-posta');
+      const rows = vis.filter(m => (inboxFilter === 'all' ? m.status !== 'bulk' : m.status === inboxFilter) && (inboxChannel === 'ALL' || m.channel === inboxChannel));
+      if (!rows.length) {
+        listEl.innerHTML = `<div class="bg-white rounded-md border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">${inboxMessages.length ? 'Bu filtrede mesaj yok.' : 'Henüz mesaj yok. WhatsApp hattı ve Outlook adresleri bağlandığında mesajlar burada görünür.'}</div>`;
+        return;
+      }
+      const depts = getHotelDepartmentList(currentHotel.id);
+      listEl.innerHTML = rows.slice(0, 150).map(m => {
+        const id = String(m.id), isWa = m.channel === 'whatsapp';
+        const open = inboxOpenForms.has(id), exp = inboxExpanded.has(id);
+        const urgent = m.ai_priority === 'URGENT';
+        const who = m.sender_name ? `${m.sender_name}` : (m.sender || 'Bilinmiyor');
+        const linkedT = m.ticket_id ? inHouseTickets.find(t => String(t.id) === String(m.ticket_id)) : null;
+        const deptPick = depts.find(d => hpSameDept(d, m.dept)) || (depts.includes('Ön Büro') ? 'Ön Büro' : depts[0]);
+        const body = String(m.body || '');
+        const icon = isWa
+          ? '<span class="w-7 h-7 shrink-0 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center" title="WhatsApp"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .1-3.2-.7-2.7-1.1-4.4-3.8-4.5-4-.1-.2-1.1-1.4-1.1-2.7s.7-1.9.9-2.2c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1.1c.2-.3.4-.2.7-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg></span>'
+          : '<span class="w-7 h-7 shrink-0 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center" title="E-posta"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg></span>';
+        const statusChip = m.status === 'ticket' ? `<button onclick="openTicketById(${jsq(m.ticket_id || '')})" class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${linkedT && linkedT.status === 'RESOLVED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}">İş emri · ${esc(linkedT ? linkedT.dept : (m.dept || ''))}${linkedT ? (linkedT.status === 'RESOLVED' ? ' · çözüldü' : ' · açık') : ''}</button>`
+          : m.status === 'done' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Tamamlandı</span>'
+          : m.status === 'ignored' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500">Yok sayıldı</span>'
+          : m.status === 'bulk' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500">Toplu ileti</span>' : '';
+        const contact = isWa
+          ? (m.sender ? `<a href="tel:${esc(String(m.sender).replace(/[^\d+]/g, ''))}" class="px-2.5 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-[11px] text-slate-700">Ara</a>` : '')
+          : (m.sender ? `<a href="mailto:${esc(m.sender)}?subject=${encodeURIComponent('Re: ' + (m.subject || ''))}" class="px-2.5 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-[11px] text-slate-700">Yanıtla</a>` : '');
+        return `<div class="rounded-md border ${urgent && m.status === 'new' ? 'border-rose-200 border-l-4 border-l-rose-500' : 'border-slate-200'} bg-white text-xs overflow-hidden">
+          <div class="p-3.5 space-y-2">
+            <div class="flex items-start gap-2.5">
+              ${icon}
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${urgent ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">Acil</span>' : ''}
+                  <span class="font-bold text-slate-900 break-all">${esc(who)}</span>
+                  ${m.sender_name && m.sender ? `<span class="text-[10px] text-slate-400 break-all">${esc(m.sender)}</span>` : ''}
+                  ${m.dept ? `<span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-medium">${esc(m.dept)}</span>` : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">sınıflandırılıyor…</span>'}
+                  ${m.ai_room ? `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">Oda ${esc(m.ai_room)}</span>` : ''}
+                  ${statusChip}
+                  <span class="ml-auto text-[11px] text-slate-500 whitespace-nowrap">${esc(inboxTimeTxt(m.received_at))}</span>
+                </div>
+                ${!isWa && m.subject ? `<div class="mt-1 font-semibold text-slate-800 break-words">${esc(m.subject)}</div>` : ''}
+                ${m.ai_summary ? `<div class="mt-1 text-[12px] text-slate-700"><span class="font-semibold text-violet-700">Özet:</span> ${esc(m.ai_summary)}</div>` : ''}
+                <p class="mt-1 text-[12px] text-slate-600 leading-relaxed whitespace-pre-line break-words ${exp ? '' : 'line-clamp-3'}">${esc(body)}</p>
+                ${body.length > 220 ? `<button onclick="toggleInboxExpand(${jsq(id)})" class="text-[11px] text-slate-500 hover:text-slate-800 font-semibold">${exp ? 'Daha az ▴' : 'Tamamını göster ▾'}</button>` : ''}
+                ${!isWa && m.channel_address ? `<div class="text-[10px] text-slate-400 mt-1">Gelen kutusu: ${esc(m.channel_address)}</div>` : ''}
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+              ${contact}
+              ${m.status === 'new' || m.status === 'bulk' || m.status === 'ignored' ? `<button onclick="setInboxStatus(${jsq(id)}, 'ignored')" class="px-2 py-1 text-[11px] text-slate-400 hover:text-slate-700 ${m.status === 'ignored' ? 'hidden' : ''}">Yok say</button>` : ''}
+              ${m.status === 'new' ? `<button onclick="setInboxStatus(${jsq(id)}, 'done')" class="px-2.5 py-1.5 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-[11px]">Tamamlandı</button>` : ''}
+              ${m.status !== 'new' && m.status !== 'ticket' ? `<button onclick="setInboxStatus(${jsq(id)}, 'new')" class="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-800">Yeniye al</button>` : ''}
+              ${m.status !== 'ticket' ? `<button onclick="toggleInboxTicketForm(${jsq(id)})" class="px-3 py-1.5 rounded ${open ? 'border border-amber-300 bg-amber-100 text-amber-900' : 'bg-slate-900 hover:bg-slate-800 text-white'} font-semibold text-[11px]">İş emri aç</button>` : ''}
+            </div>
+          </div>
+          ${open ? `<div class="px-3.5 py-3 bg-amber-50/60 border-t border-amber-200 grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label class="text-[10px] font-semibold text-slate-600">Birim<select id="ib-dept-${esc(id)}" class="mt-0.5 w-full px-2 py-1.5 rounded border border-slate-300 text-xs bg-white">${depts.map(d => `<option value="${esc(d)}" ${d === deptPick ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>
+            <label class="text-[10px] font-semibold text-slate-600">Oda<input id="ib-room-${esc(id)}" value="${esc(m.ai_room || '')}" class="mt-0.5 w-full px-2 py-1.5 rounded border border-slate-300 text-xs" placeholder="-"></label>
+            <label class="text-[10px] font-semibold text-slate-600">Öncelik<select id="ib-pri-${esc(id)}" class="mt-0.5 w-full px-2 py-1.5 rounded border border-slate-300 text-xs bg-white"><option value="NORMAL">Normal</option><option value="URGENT" ${urgent ? 'selected' : ''}>Acil</option></select></label>
+            <label class="text-[10px] font-semibold text-slate-600">Misafir<input id="ib-guest-${esc(id)}" value="${esc(m.sender_name || m.sender || '')}" class="mt-0.5 w-full px-2 py-1.5 rounded border border-slate-300 text-xs"></label>
+            <label class="col-span-2 sm:col-span-4 text-[10px] font-semibold text-slate-600">Birime not<textarea id="ib-note-${esc(id)}" rows="2" class="mt-0.5 w-full px-2 py-1.5 rounded border border-slate-300 text-xs">${esc(m.ai_summary || body.slice(0, 280))}</textarea></label>
+            <div class="col-span-2 sm:col-span-4 flex justify-end gap-2"><button onclick="toggleInboxTicketForm(${jsq(id)})" class="px-3 py-1.5 text-[11px] text-slate-500">Vazgeç</button><button onclick="createTicketFromInbox(${jsq(id)})" class="px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px]">İş emrini oluştur</button></div>
+          </div>` : ''}
+        </div>`;
+      }).join('');
+    }
+    function toggleInboxExpand(id) { if (inboxExpanded.has(id)) inboxExpanded.delete(id); else inboxExpanded.add(id); renderInbox(); }
+    function toggleInboxTicketForm(id) { if (inboxOpenForms.has(id)) inboxOpenForms.delete(id); else inboxOpenForms.add(id); renderInbox(); }
+    async function setInboxStatus(id, status, extra = {}) {
+      const m = inboxMessages.find(x => String(x.id) === String(id));
+      if (!m) return;
+      const prev = { status: m.status, ticket_id: m.ticket_id };
+      Object.assign(m, { status }, extra);
+      renderInbox();
+      const { error } = await sb.from('inbox_messages').update({ status, ...extra }).eq('id', id);
+      if (error) { Object.assign(m, prev); renderInbox(); showToast('Mesaj güncellenemedi: ' + error.message); return false; }
+      return true;
+    }
+    async function createTicketFromInbox(id) {
+      const m = inboxMessages.find(x => String(x.id) === String(id));
+      if (!m) return;
+      const v = k => (document.getElementById(`ib-${k}-${id}`) || {}).value || '';
+      const dept = v('dept'), note = v('note').trim();
+      if (!dept) return showToast('Sorumlu birimi seçin.');
+      if (!note) return showToast('Birime iletilecek notu yazın.');
+      const now = new Date();
+      const ticket = {
+        id: hpNewId('t-'), room: v('room').trim() || '-', priority: v('pri') || 'NORMAL', dept, secondaryDept: '',
+        createdByDept: activeStaffDept || 'Genel Müdür', guest: v('guest').trim() || 'Misafir', note, status: 'OPEN',
+        createdAt: now.getTime(),
+        createdDateStr: now.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+        createdTimeStr: now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+        resolvedMinutes: null, source: m.channel, inboxId: String(m.id), contact: m.sender || ''
+      };
+      inHouseTickets.unshift(ticket);
+      localStorage.setItem(getStorageKey('tickets'), JSON.stringify(inHouseTickets));
+      pushHotelStateToCloud(currentHotel.id);
+      inboxOpenForms.delete(String(id));
+      renderTickets(); renderReportsSummary();
+      await setInboxStatus(id, 'ticket', { ticket_id: ticket.id, dept: m.dept || dept });
+      showToast(`İş emri açıldı: ${dept}. Birim ekranına düştü.`);
+    }
+    async function inboxSyncNow() {
+      const btn = document.getElementById('inbox-sync-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Kontrol ediliyor…'; }
+      try { const r = await inboxCall('sync'); await loadInbox(true); showToast(r && r.saved ? `${r.saved} yeni e-posta alındı.` : 'Yeni e-posta yok.'); }
+      catch (e) { showToast('Kontrol edilemedi: ' + e.message); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = 'Şimdi kontrol et'; } }
+    }
+    async function renderInboxConnections() {
+      const box = document.getElementById('inbox-connections');
+      if (!box || activeStaffDept) return;
+      box.classList.remove('hidden');
+      const { data: chans } = await sb.from('inbox_channels').select('id,channel,address,label,active,last_sync_at,last_error').eq('hotel_id', currentHotel.id).order('created_at');
+      const list = chans || [];
+      let isAdminUser = false;
+      try { const { data: u } = await sb.auth.getUser(); isAdminUser = !!(u && u.user && u.user.app_metadata && u.user.app_metadata.role === 'admin'); } catch (_) {}
+      const mails = list.filter(c => c.channel === 'email'), was = list.filter(c => c.channel === 'whatsapp');
+      box.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-semibold text-slate-900 text-sm">Bağlı hesaplar</h3>
+          <button onclick="connectOutlook()" class="px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">+ Outlook hesabı bağla</button></div>
+        <div class="space-y-1.5 text-xs">
+          ${mails.length ? mails.map(c => `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border ${c.last_error ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-slate-50'}">
+            <span><span class="font-semibold text-slate-800">${esc(c.address)}</span>${c.label ? ` <span class="text-slate-400">· ${esc(c.label)}</span>` : ''}<br><span class="text-[10px] ${c.last_error ? 'text-rose-700' : 'text-slate-500'}">${c.last_error ? 'Hata: ' + esc(c.last_error) : (c.last_sync_at ? 'Son kontrol: ' + esc(inboxTimeTxt(c.last_sync_at)) : 'Henüz kontrol edilmedi')}</span></span>
+            <button onclick="removeInboxChannel(${jsq(c.id)}, ${jsq(c.address)})" class="text-[11px] text-slate-400 hover:text-rose-600">Bağlantıyı kaldır</button></div>`).join('') : '<p class="text-slate-500">Bağlı Outlook adresi yok. Her adres için "Outlook hesabı bağla"ya basıp o hesapla giriş yapın (info@, rezervasyon@ …).</p>'}
+          ${was.length ? was.map(c => `<div class="px-3 py-2 rounded border border-emerald-200 bg-emerald-50"><span class="font-semibold text-emerald-900">WhatsApp hattı bağlı</span>${c.label ? ` <span class="text-emerald-800">· ${esc(c.label)}</span>` : ''}</div>`).join('') : '<p class="text-slate-500">WhatsApp hattı henüz bağlanmadı (kurulumu HotelPulse yapar).</p>'}
+          ${isAdminUser ? `<div class="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-200"><label class="text-[10px] font-semibold text-slate-600">WhatsApp Phone Number ID<input id="wa-pnid" class="mt-0.5 block px-2 py-1.5 rounded border border-slate-300 text-xs w-52" placeholder="123456789012345"></label>
+            <label class="text-[10px] font-semibold text-slate-600">Görünen ad / numara<input id="wa-label" class="mt-0.5 block px-2 py-1.5 rounded border border-slate-300 text-xs w-44" placeholder="+90 5xx … Misafir Hattı"></label>
+            <button onclick="linkWhatsApp()" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold">WhatsApp hattını bağla</button></div>` : ''}
+        </div>`;
+    }
+    async function connectOutlook() {
+      const w = window.open('about:blank', '_blank');
+      try {
+        const r = await inboxCall('outlook_auth_url');
+        if (w) w.location.href = r.url; else location.href = r.url;
+      } catch (e) { if (w) w.close(); showToast(e.message); }
+    }
+    window.addEventListener('message', ev => { if (ev && ev.data && ev.data.hpInbox !== undefined && currentHotel) { renderInboxConnections(); loadInbox(true); } });
+    async function removeInboxChannel(id, address) {
+      if (!confirm(`${address} bağlantısı kaldırılsın mı? Gelmiş mesajlar silinmez.`)) return;
+      const { error } = await sb.from('inbox_channels').delete().eq('id', id);
+      if (error) return showToast('Kaldırılamadı: ' + error.message);
+      renderInboxConnections();
+    }
+    async function linkWhatsApp() {
+      try {
+        await inboxCall('wa_link', { phone_number_id: document.getElementById('wa-pnid').value, label: document.getElementById('wa-label').value });
+        showToast('WhatsApp hattı bağlandı.'); renderInboxConnections();
+      } catch (e) { showToast(e.message); }
+    }
+    // Yeni mesaj gelince: listeyi yenile, ilgili birime uyarı ver
+    let hpInboxTimer = null;
+    function hpOnInboxChange(payload) {
+      if (!currentHotel || !hasFeature('inbox')) return;
+      const row = payload && payload.new;
+      if (row && row.id) {
+        const i = inboxMessages.findIndex(x => String(x.id) === String(row.id));
+        const wasNew = i === -1;
+        if (wasNew) inboxMessages.unshift(row); else inboxMessages[i] = { ...inboxMessages[i], ...row };
+        inboxMessages.sort((a, b) => String(b.received_at).localeCompare(String(a.received_at)));
+        // Sınıflandırma bitince (departman belli olunca) ilgili birime bir kez uyarı
+        const mm = inboxMessages.find(x => String(x.id) === String(row.id));
+        if (mm && !mm._notified && mm.dept && mm.status === 'new' && inboxVisible(mm)) { mm._notified = true; hpInboxNotify(mm); }
+        if (mm && wasNew && !mm._notified) setTimeout(() => { if (!mm._notified && !mm.dept && mm.status === 'new' && !activeStaffDept) { mm._notified = true; hpInboxNotify(mm); } }, 20000);
+      }
+      clearTimeout(hpInboxTimer);
+      hpInboxTimer = setTimeout(() => { const p = document.getElementById('panel-inbox'); if (p && !p.classList.contains('hidden')) renderInbox(); else inboxUpdateBadge(); }, 250);
+    }
+    function hpInboxNotify(m) {
+      const txt = `${m.channel === 'whatsapp' ? 'WhatsApp' : 'E-posta'} · ${m.sender_name || m.sender || ''}: ${m.ai_summary || m.subject || String(m.body || '').slice(0, 80)}`.slice(0, 150);
+      showToast((m.ai_priority === 'URGENT' ? '🔴 ACİL · ' : '📩 ') + txt);
+      hpBeep();
+      try { if (navigator.vibrate) navigator.vibrate([150, 80, 150]); } catch (_) {}
+      if (document.hidden) {
+        hpUnseenNew += 1; document.title = `(${hpUnseenNew}) ${hpBaseTitle}`;
+        try { if (window.Notification && Notification.permission === 'granted') new Notification('HotelPulse · Yeni mesaj', { body: txt, tag: 'hp-inbox-' + m.id }); } catch (_) {}
+      }
     }
 
     function renderTickets() {
