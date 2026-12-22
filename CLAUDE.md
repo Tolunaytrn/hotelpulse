@@ -28,4 +28,6 @@ Beta ve canlı aynı Supabase projesini kullanır. Şema değişiklikleri sadece
   `hp_backup.snapshots` tablosuna JSON olarak alır. Saklama: günlük 14 gün, Pazar yedekleri 12 hafta, elle alınanlar 90 gün.
 - `hp_backup` şeması API'ye kapalıdır (anon/authenticated erişemez). Geri yükleme SQL ile yapılır,
   ör. `jsonb_populate_recordset(null::public.reviews, payload->'reviews')`.
-- Bu yedek aynı veritabanındadır; projenin tamamen kaybına karşı korumaz.
+- Dış kopya: özel depo `Tolunaytrn/hotelpulse-backups`, GitHub görevi her gece 04:15 (TR) en son yedeği
+  `public.hp_backup_export(p_key)` (anahtar: vault `backup_export_key` = GitHub secret `HP_BACKUP_KEY`) ile çekip
+  `daily/YYYY-MM-DD.json.gz` olarak kaydeder.
