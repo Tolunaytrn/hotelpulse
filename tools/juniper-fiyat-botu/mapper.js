@@ -716,17 +716,23 @@
         }
       } else if ((m = p.match(/^Adi(\d)$/))) {
         const n = parseInt(m[1], 10);
+        // Ek yetişkin kutuları odanın GERÇEK tabanına göre hesaplanır (baseA). Normal
+        // odada taban 2 (Adi1=3. kişi). Oda bazlı "3/4A" gibi tabanı 3 olan odada
+        // Adi1 = 4. kişi = 4 ADULT − 3 ADULT. Sabit "2 yetişkin" varsayımı, 2 ADULT
+        // satırı olmayan bu odalarda kutuyu boş bırakıyordu.
+        const aHi = baseA + n;
+        const aLo = baseA + n - 1;
         if (single) out[p] = none('Single odada ek yetişkin yok');
-        else if (findRow(block, 2 + n, [], bands)) out[p] = diff(2 + n, [], 1 + n, []);
+        else if (findRow(block, aHi, [], bands)) out[p] = diff(aHi, [], aLo, []);
         else {
           // Ayrı "TRP" satırı yoksa: aynı yetişkin sayılı, en az çocuklu satır (ör. "TRPL + 1 CHD").
           // Bu otellerde 3+0 ile 3+1 aynı fiyattır (çocuk ücretsiz).
-          const alt = block.rows.filter((x) => x.a === 2 + n && x.k > 0).sort((x, y) => x.k - y.k)[0];
-          const t0 = total(1 + n, []);
-          if (!alt) out[p] = none('Excel\'de "' + occName(2 + n, []) + '" satırı yok');
+          const alt = block.rows.filter((x) => x.a === aHi && x.k > 0).sort((x, y) => x.k - y.k)[0];
+          const t0 = total(aLo, []);
+          if (!alt) out[p] = none('Excel\'de "' + occName(aHi, []) + '" satırı yok');
           else if (alt.v[pIdx] == null) out[p] = none('"' + alt.label + '" bu dönemde boş');
           else if (t0.v == null) out[p] = none(t0.why);
-          else out[p] = { value: r2(alt.v[pIdx] - t0.v), src: alt.label + ' (' + alt.v[pIdx] + ', ' + (2 + n) + '+0 ile aynı) − ' + t0.row.label + ' (' + t0.v + ')' };
+          else out[p] = { value: r2(alt.v[pIdx] - t0.v), src: alt.label + ' (' + alt.v[pIdx] + ', ' + aHi + '+0 ile aynı) − ' + t0.row.label + ' (' + t0.v + ')' };
         }
       } else if ((m = p.match(/^N([A-Z])(\d)$/))) {
         const band = m[1];
