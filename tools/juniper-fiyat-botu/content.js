@@ -559,14 +559,27 @@
       return { ok: false, error: message.text };
     }
 
-    // Oda bazlı fiyat kutularını görünür yap
+    const reg = chosenRegime();
+    const map = mapping();
+    const onlySet = Array.isArray(onlyBlocks) ? new Set(onlyBlocks) : null;
+
+    // ÖNEMLİ (Juniper davranışı): üstteki "Rooms" listesinde İŞARETLİ her oda için rate
+    // oluşturulur/güncellenir ("for each room you mark, an exclusive rate will be created").
+    // İşaretli ama boş bırakılan odanın mevcut fiyatı SİLİNİR. Bu yüzden yalnızca dolduracağımız
+    // odaları işaretli bırakır, dolmayacak odaların (Excel karşılığı olmayan VEYA kullanıcının
+    // seçmediği odalar) işaretini kaldırırız — böylece o odalar bu kayda hiç girmez, fiyatı korunur.
+    rooms.forEach((room) => {
+      const bi = map[room.id].block;
+      const write = bi !== null && (!onlySet || onlySet.has(bi));
+      if (room.checkbox.checked !== write) room.checkbox.click();
+    });
+
+    // Oda bazlı fiyat kutularını görünür yap (yalnız işaretli/görünür odalarınki tıklanır)
     document.querySelectorAll('input[id^="_ctl0_data_holder_mantPrecios1_botP_"]').forEach((b) => {
       if (b.style.display !== 'none' && b.offsetParent !== null) b.click();
     });
 
     clearMarks();
-    const reg = chosenRegime();
-    const map = mapping();
     let written = 0;
     let missing = 0;
     const roomIds = [];
@@ -574,15 +587,13 @@
     const skipped = [];
     const deselected = [];
     const suspicious = [];
-    const onlySet = Array.isArray(onlyBlocks) ? new Set(onlyBlocks) : null;
     rooms.forEach((room) => {
       const rf = (fields[room.id] || {})[reg];
       if (!rf) return;
       const bi = map[room.id].block;
       if (bi === null) { skipped.push(room.name); return; }
-      // Oda seçimi: seçili olmayan bloğa eşleşen odaya hiç dokunma (mevcut fiyatı korunur).
+      // Oda seçimi: seçili olmayan bloğa eşleşen odaya hiç dokunma (yukarıda işareti kaldırıldı).
       if (onlySet && !onlySet.has(bi)) { deselected.push(room.name); return; }
-      if (!room.checkbox.checked) room.checkbox.click();
       const vals = JQR.valuesFor(room, parsed.blocks[bi], pIdx, Object.keys(rf), bands);
       const adu = vals[''] && vals[''].value;
       Object.entries(vals).forEach(([prefix, v]) => {
