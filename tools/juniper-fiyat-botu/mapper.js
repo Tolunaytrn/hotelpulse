@@ -383,6 +383,38 @@
         cur = { name: label, rows: [] };
         blocks.push(cur);
       }
+      // Ayrı "Minimum Stay" alt-tablosu (Gün | Başlangıç | Bitiş). Ana tabloda değer
+      // yoksa, bu tabloyu okuyup her satırı başlangıç tarihine göre bir dönemle eşle.
+      // Ör. DRAGUT: 3 | 07.06.2027 | 15.06.2027  →  1. dönem min stay = 3.
+      if (!restr.minStay) {
+        let hRow = -1;
+        for (let r = 0; r < rows.length; r++) {
+          const joined = (rows[r] || []).map((c) => String(c == null ? '' : c)).join(' ').toLowerCase();
+          if (/min(imum)?\.?\s*(stay|night|konaklama|gece|los)/.test(joined)) { hRow = r; break; }
+        }
+        if (hRow >= 0) {
+          const key = (p) => p.y * 10000 + p.m * 100 + p.d;
+          const minArr = periods.map(() => null);
+          let found = false;
+          for (let r = hRow + 1; r < rows.length; r++) {
+            const row = rows[r] || [];
+            let days = null, beg = null;
+            for (const c of row) {
+              if (days === null && typeof c === 'number' && Number.isInteger(c) && c >= 1 && c <= 90) days = c;
+              else if (!beg && isDateSerial(c)) beg = serialToParts(c);
+            }
+            if (days === null || !beg) {
+              if (found && row.some((c) => typeof c === 'string' && c.trim())) break; // sonraki bölüm
+              continue;
+            }
+            const bk = key(beg);
+            const pi = periods.findIndex((p) => bk >= key(p.start) && bk <= key(p.end));
+            if (pi >= 0) { minArr[pi] = days; found = true; }
+          }
+          if (found) restr.minStay = minArr;
+        }
+      }
+
       const good = blocks.filter((b) => b.rows.length);
       good.forEach((b) => { b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0); });
       return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good, restr };
