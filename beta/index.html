@@ -295,8 +295,12 @@
           </div>
           <div>
             <label class="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">Parola</label>
-            <input type="password" id="login-pass" autocomplete="new-password" placeholder="••••••••" required class="w-full px-3 py-2.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-slate-900">
+            <input type="password" id="login-pass" autocomplete="current-password" placeholder="••••••••" required class="w-full px-3 py-2.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-slate-900">
           </div>
+          <label class="flex items-center gap-2 text-xs text-slate-600 select-none cursor-pointer">
+            <input type="checkbox" id="remember-hotel" checked onchange="setRememberMe(this.checked)" class="w-4 h-4 rounded border-slate-300 accent-slate-900">
+            Beni hatırla <span class="text-slate-400">(ortak bilgisayarda işaretlemeyin)</span>
+          </label>
           <button type="submit" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded text-xs uppercase tracking-wider transition">Giriş Yap</button>
         </form>
 
@@ -304,12 +308,16 @@
         <form id="staff-login-form" onsubmit="handleStaffLogin(event)" autocomplete="off" class="space-y-4 hidden">
           <div>
             <label class="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">Departman Kurumsal E-Posta</label>
-            <input type="email" id="staff-dept-email" autocomplete="off" required placeholder="E-posta adresiniz" class="w-full px-3 py-2.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-slate-900">
+            <input type="email" id="staff-dept-email" autocomplete="username" required placeholder="E-posta adresiniz" class="w-full px-3 py-2.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-slate-900">
           </div>
           <div>
             <label class="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">Departman Giriş Parolası</label>
-            <input type="password" id="staff-pass" autocomplete="new-password" required placeholder="Departman şifrenizi girin" class="w-full px-3 py-2.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-slate-900">
+            <input type="password" id="staff-pass" autocomplete="current-password" required placeholder="Departman şifrenizi girin" class="w-full px-3 py-2.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-slate-900">
           </div>
+          <label class="flex items-center gap-2 text-xs text-slate-600 select-none cursor-pointer">
+            <input type="checkbox" id="remember-staff" checked onchange="setRememberMe(this.checked)" class="w-4 h-4 rounded border-slate-300 accent-slate-900">
+            Beni hatırla <span class="text-slate-400">(ortak bilgisayarda işaretlemeyin)</span>
+          </label>
           <button type="submit" class="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded text-xs uppercase tracking-wider transition">Giriş Yap</button>
         </form>
 
@@ -320,6 +328,10 @@
             <label class="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">Yönetici Parolası</label>
             <input type="password" id="admin-pass-input" autocomplete="current-password" required class="w-full px-3 py-2.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-slate-900" placeholder="Merkez parolasını girin">
           </div>
+          <label class="flex items-center gap-2 text-xs text-slate-600 select-none cursor-pointer">
+            <input type="checkbox" id="remember-admin" onchange="setRememberMe(this.checked)" class="w-4 h-4 rounded border-slate-300 accent-slate-900">
+            Beni hatırla <span class="text-slate-400">(ortak bilgisayarda işaretlemeyin)</span>
+          </label>
           <button type="submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded text-xs uppercase tracking-wider transition">Giriş Yap</button>
         </form>
       </div>
@@ -1393,12 +1405,22 @@
     let sb = null;
     var isSyncRunning = false;
     try {
-      // Eski kalıcı oturumları temizle: parolasız otomatik giriş olmasın
-      try {
-        Object.keys(localStorage).filter(k => /^sb-.*-auth-token/.test(k)).forEach(k => localStorage.removeItem(k));
-      } catch (_) {}
+      // "Beni hatırla" işaretliyse oturum cihazda kalır (localStorage), değilse sekme kapanınca biter (sessionStorage)
+      if (localStorage.getItem('hp_remember') !== '1') {
+        try { Object.keys(localStorage).filter(k => /^sb-.*-auth-token/.test(k)).forEach(k => localStorage.removeItem(k)); } catch (_) {}
+      }
+      const hpAuthStorage = {
+        getItem: k => { try { return sessionStorage.getItem(k) || localStorage.getItem(k); } catch (_) { return null; } },
+        setItem: (k, v) => {
+          try {
+            if (localStorage.getItem('hp_remember') === '1') { localStorage.setItem(k, v); sessionStorage.removeItem(k); }
+            else { sessionStorage.setItem(k, v); localStorage.removeItem(k); }
+          } catch (_) {}
+        },
+        removeItem: k => { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch (_) {} }
+      };
       sb = window.supabase.createClient(_0xCfg.u, _0xCfg.k, {
-        auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+        auth: { storage: hpAuthStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
       });
     } catch (e) { console.error("Bağlantı başlatma hatası:", e); }
 
@@ -1753,7 +1775,7 @@
     });
 
     // Supabase Realtime: otel kaydı değişince hemen çek
-    let hpRtChannel = null, hpRtTimer = null, hpLiveHotelId = null;
+    let hpRtChannel = null, hpRtTimer = null, hpLiveHotelId = null, hpRevTimer = null, hpNewRevCount = 0;
     function hpStartLiveSync(hotelId) {
       hpLiveHotelId = hotelId;
       if (!sb || typeof sb.channel !== 'function') return;
@@ -1765,6 +1787,16 @@
             hpRtTimer = setTimeout(() => {
               if (currentHotel && String(currentHotel.id) === String(hotelId)) pullLatestHotelStateFromCloud(hotelId, true);
             }, 300);
+          })
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reviews', filter: 'hotel_id=eq.' + hotelId }, () => {
+            hpNewRevCount++;
+            clearTimeout(hpRevTimer);
+            hpRevTimer = setTimeout(async () => {
+              const n = hpNewRevCount; hpNewRevCount = 0;
+              if (!currentHotel || String(currentHotel.id) !== String(hotelId)) return;
+              try { await loadHotelDashboard(); } catch (_) {}
+              showToast(n > 1 ? `${n} yeni yorum geldi.` : 'Yeni bir yorum geldi.');
+            }, 1500);
           })
           .subscribe();
       } catch (e) { console.warn('Anlık bağlantı kurulamadı:', e); }
@@ -2378,8 +2410,13 @@
     }
 
     // Giriş sırasında butonu kilitle ve ilerleme göster
+    function setRememberMe(on) {
+      try { if (on) localStorage.setItem('hp_remember', '1'); else localStorage.removeItem('hp_remember'); } catch (_) {}
+    }
     async function withLoginBusy(e, fn) {
       const form = e && e.target;
+      const rem = form && form.querySelector('input[type="checkbox"][id^="remember-"]');
+      if (rem) setRememberMe(rem.checked);
       const btn = form && form.querySelector('button[type="submit"]');
       if (btn && btn.disabled) return;
       const orig = btn ? btn.innerHTML : '';
@@ -4421,7 +4458,7 @@
 
       if (updateUI) {
         const newRecords = inserted || allNewRows.map((r, idx) => ({ ...r, id: 'temp-' + Date.now() + idx }));
-        cachedReviews = [...newRecords, ...cachedReviews];
+        cachedReviews = sortReviewsNewestFirst([...newRecords, ...cachedReviews]);
         selectChannelTab(platform);
         renderAllDashboardComponents();
       }
@@ -4487,7 +4524,7 @@
       try {
         const { data: inserted, error } = await sb.from('reviews').insert(samples).select();
         if (error) throw error;
-        cachedReviews = [...(inserted || samples), ...cachedReviews];
+        cachedReviews = sortReviewsNewestFirst([...(inserted || samples), ...cachedReviews]);
         currentPage = 1;
         renderAllDashboardComponents();
         showToast("Örnek veri seti yüklendi.");
@@ -4602,6 +4639,12 @@
       }
     }
 
+    // Yorumlar: yazıldığı tarihe göre en yeni üstte (eşitse sisteme en son gelen üstte)
+    function sortReviewsNewestFirst(arr) {
+      const day = r => String(r.review_date || r.created_at || '').slice(0, 10);
+      return (arr || []).sort((a, b) => day(b).localeCompare(day(a)) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    }
+
     async function loadHotelDashboard() {
       const [occRes, revRes] = await Promise.all([
         sb.from('daily_occupancy').select('*').eq('hotel_id', currentHotel.id).order('record_date', { ascending: false }).limit(90),
@@ -4622,6 +4665,7 @@
           sentiment: norm >= 7.0 ? 'Pozitif' : (norm < 6.0 ? 'Negatif' : r.sentiment)
         };
       });
+      sortReviewsNewestFirst(cachedReviews);
       renderAllDashboardComponents();
       renderActionPlan();
     }
@@ -5184,6 +5228,8 @@
         const scoreCls = Number(r.rating) >= 7.0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200';
         const dRaw = r.review_date || r.created_at; const dObj = dRaw ? new Date(dRaw) : null;
         const dateTxt = dObj && !isNaN(dObj) ? dObj.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: dObj.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : '';
+        const arrivedMs = Date.parse(r.created_at || '');
+        const isNewArrival = !isNaN(arrivedMs) && Date.now() - arrivedMs < 36 * 3600e3 && dObj && !isNaN(dObj) && Date.now() - dObj.getTime() < 21 * 86400e3;
 
         return `
           <div id="rev-${esc(r.id)}" class="rounded-md border ${esc(isUrgent ? 'border-rose-200 border-l-4 border-l-rose-500' : 'border-slate-200')} bg-white text-xs overflow-hidden">
@@ -5198,7 +5244,8 @@
                   ${r.staff_mentioned ? `<span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">Personel: ${esc(r.staff_mentioned)}</span>` : ''}
                 </div>
                 <div class="flex items-center gap-2 tabular-nums shrink-0">
-                  ${dateTxt ? `<span class="hidden sm:inline text-[11px] text-slate-400">${esc(dateTxt)}</span>` : ''}
+                  ${isNewArrival ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-600 text-white">Yeni</span>' : ''}
+                  ${dateTxt ? `<span class="text-[11px] text-slate-500 whitespace-nowrap">${esc(dateTxt)}</span>` : ''}
                   <span class="font-bold px-2 py-0.5 rounded ${esc(scoreCls)}">${esc(Number(r.rating).toFixed(1).replace('.', ','))} / 10</span>
                 </div>
               </div>
