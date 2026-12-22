@@ -304,87 +304,98 @@
   // rows: [[...]] (0 tabanlı)
   // Dönüş: { version, mealPlan, periods:[{col,start,end}], blocks:[{name, hasSingle, rows:[{label,a,k,ranges,v:[]}]}] }
   JQR.parseRateSheet = function (rows) {
-    let hdr = -1;
-    let dateCols = [];
-    let singleCell = false;
-    // 1) Başlangıç bir satırda, bitiş hemen alttaki satırda (iki satır).
-    for (let r = 0; r < rows.length - 1 && hdr < 0; r++) {
+    // Aday dönem-başlığı satırları iki biçimde olabilir; ikisini de topla, en çok
+    // oda bloğu üreteni seç. Böylece alttaki EARLY BOOKING / Minimum Stay gibi
+    // seri-tarihli idari bölümler gerçek fiyat tablosunun yerini almaz.
+    const cands = [];
+    // 1) Başlangıç bir satırda, bitiş hemen alttaki satırda (iki satır, seri tarih).
+    for (let r = 0; r < rows.length - 1; r++) {
       const cols = [];
       (rows[r] || []).forEach((v, c) => {
         if (c > 0 && isDateSerial(v) && isDateSerial((rows[r + 1] || [])[c])) cols.push(c);
       });
-      if (cols.length >= 2) { hdr = r; dateCols = cols; }
+      if (cols.length >= 2) cands.push({ hdr: r, dateCols: cols, singleCell: false });
     }
-    // 2) Bulunamazsa: tek hücrede "başlangıç (alt satır) bitiş" aralığı (ör. "07.06.2027\n15.06.2027").
-    if (hdr < 0) {
-      for (let r = 0; r < rows.length && hdr < 0; r++) {
-        const cols = [];
-        (rows[r] || []).forEach((v, c) => {
-          if (c > 0 && typeof v === 'string' && dateRange(v)) cols.push(c);
-        });
-        if (cols.length >= 2) { hdr = r; dateCols = cols; singleCell = true; }
-      }
+    // 2) Tek hücrede "başlangıç (alt satır) bitiş" aralığı (ör. "07.06.2027\n15.06.2027").
+    for (let r = 0; r < rows.length; r++) {
+      const cols = [];
+      (rows[r] || []).forEach((v, c) => {
+        if (c > 0 && typeof v === 'string' && dateRange(v)) cols.push(c);
+      });
+      if (cols.length >= 2) cands.push({ hdr: r, dateCols: cols, singleCell: true });
     }
-    if (hdr < 0) throw new Error('Excel\'de dönem tarihlerinin olduğu satır bulunamadı (başlangıç ve bitiş tarihleri alt alta ya da tek hücrede aralık olmalı).');
+    if (!cands.length) throw new Error('Excel\'de dönem tarihlerinin olduğu satır bulunamadı (başlangıç ve bitiş tarihleri alt alta ya da tek hücrede aralık olmalı).');
 
-    const periods = dateCols.map((c) => {
-      if (singleCell) { const dr = dateRange(String(rows[hdr][c])); return { col: c, start: dr.a, end: dr.b }; }
-      return { col: c, start: serialToParts(rows[hdr][c]), end: serialToParts(rows[hdr + 1][c]) };
-    });
-    const firstCol = Math.min(...dateCols);
-    const dataStart = singleCell ? hdr + 1 : hdr + 2;
-    // Etiket sütunu: tarih sütunlarından önceki, en çok metin içeren sütun.
-    // (Bazı kontratlarda 0. sütun boştur, oda/doluluk adları 1. sütunda olur.)
-    let labelCol = 0;
-    {
-      let bestCount = -1;
-      for (let c = 0; c < Math.max(firstCol, 1); c++) {
-        let n = 0;
-        for (let r = dataStart; r < rows.length; r++) {
-          const v = (rows[r] || [])[c];
-          if (typeof v === 'string' && v.trim() && !dateRange(v)) n++;
-        }
-        if (n > bestCount) { bestCount = n; labelCol = c; }
-      }
-    }
-    let mealPlan = String((rows[hdr] || [])[labelCol] || '').trim();
-
-    const blocks = [];
-    const restr = { release: null, minStay: null, maxStay: null };
-    let cur = null;
-    for (let r = dataStart; r < rows.length; r++) {
-      const row = rows[r] || [];
-      const label = String(row[labelCol] == null ? '' : row[labelCol]).replace(/\s+/g, ' ').trim();
-      if (!label) continue;
-      if (/a[cç][iı]klama|^remarks?\b|^notes?\b|^general ?notes?|^early ?booking|^allot?ment\b|kontenjan/i.test(label)) break;
-      const num = (c) => (typeof row[c] === 'number' ? Math.round(row[c] * 100) / 100 : null);
-      const vals = periods.map((p) => num(p.col));
-      const hasNums = vals.some((v) => v !== null);
-      const rk = restrKind(label);
-      if (rk) {
-        if (hasNums && !restr[rk]) restr[rk] = vals.map((v) => (v === null ? null : Math.round(v)));
-        continue;
-      }
-      const occ = JQR.parseOcc(label);
-      if (occ && hasNums) {
-        if (!cur) continue;
-        // Yaş aralığı etiketin içinde değilse, etiket ile fiyatlar arasındaki hücrelere bak (ör. "0-06,99").
-        if (!occ.ranges.length) {
-          for (let c = 1; c < firstCol; c++) {
-            if (typeof row[c] === 'string') occ.ranges.push(...parseRanges(row[c]));
+    const build = (cand) => {
+      const hdr = cand.hdr, dateCols = cand.dateCols, singleCell = cand.singleCell;
+      const periods = dateCols.map((c) => {
+        if (singleCell) { const dr = dateRange(String(rows[hdr][c])); return { col: c, start: dr.a, end: dr.b }; }
+        return { col: c, start: serialToParts(rows[hdr][c]), end: serialToParts(rows[hdr + 1][c]) };
+      });
+      const firstCol = Math.min(...dateCols);
+      const dataStart = singleCell ? hdr + 1 : hdr + 2;
+      // Etiket sütunu: tarih sütunlarından önceki, en çok metin içeren sütun.
+      // (Bazı kontratlarda 0. sütun boştur, oda/doluluk adları 1. sütunda olur.)
+      let labelCol = 0;
+      {
+        let bestCount = -1;
+        for (let c = 0; c < Math.max(firstCol, 1); c++) {
+          let n = 0;
+          for (let r = dataStart; r < rows.length; r++) {
+            const v = (rows[r] || [])[c];
+            if (typeof v === 'string' && v.trim() && !dateRange(v)) n++;
           }
+          if (n > bestCount) { bestCount = n; labelCol = c; }
         }
-        cur.rows.push({ label: label + (occ.ranges.length ? ' [' + occ.ranges.map((x) => x.lo + '-' + x.hi).join(' / ') + ']' : ''), ...occ, v: vals });
-        continue;
       }
-      if (occ || /^\s*(p\s*\.?\s*p\s*\.?\s*p|per ?person|pp|max\b|day|release|min|calc|basis|currency)/i.test(label)) continue;
-      if (/inclusive|board|pansiyon/i.test(label) && !hasNums && !blocks.length) { mealPlan = mealPlan || label; continue; }
-      cur = { name: label, rows: [] };
-      blocks.push(cur);
+      let mealPlan = String((rows[hdr] || [])[labelCol] || '').trim();
+
+      const blocks = [];
+      const restr = { release: null, minStay: null, maxStay: null };
+      let cur = null;
+      for (let r = dataStart; r < rows.length; r++) {
+        const row = rows[r] || [];
+        const label = String(row[labelCol] == null ? '' : row[labelCol]).replace(/\s+/g, ' ').trim();
+        if (!label) continue;
+        if (/a[cç][iı]klama|^remarks?\b|^notes?\b|^general ?notes?|^early ?booking|^allot?ment\b|kontenjan/i.test(label)) break;
+        const num = (c) => (typeof row[c] === 'number' ? Math.round(row[c] * 100) / 100 : null);
+        const vals = periods.map((p) => num(p.col));
+        const hasNums = vals.some((v) => v !== null);
+        const rk = restrKind(label);
+        if (rk) {
+          if (hasNums && !restr[rk]) restr[rk] = vals.map((v) => (v === null ? null : Math.round(v)));
+          continue;
+        }
+        const occ = JQR.parseOcc(label);
+        if (occ && hasNums) {
+          if (!cur) continue;
+          // Yaş aralığı etiketin içinde değilse, etiket ile fiyatlar arasındaki hücrelere bak (ör. "0-06,99").
+          if (!occ.ranges.length) {
+            for (let c = 1; c < firstCol; c++) {
+              if (c !== labelCol && typeof row[c] === 'string') occ.ranges.push(...parseRanges(row[c]));
+            }
+          }
+          cur.rows.push({ label: label + (occ.ranges.length ? ' [' + occ.ranges.map((x) => x.lo + '-' + x.hi).join(' / ') + ']' : ''), ...occ, v: vals });
+          continue;
+        }
+        if (occ || /^\s*(p\s*\.?\s*p\s*\.?\s*p|per ?person|pp|max\b|day|release|min|calc|basis|currency)/i.test(label)) continue;
+        if (/inclusive|board|pansiyon/i.test(label) && !hasNums && !blocks.length) { mealPlan = mealPlan || label; continue; }
+        cur = { name: label, rows: [] };
+        blocks.push(cur);
+      }
+      const good = blocks.filter((b) => b.rows.length);
+      good.forEach((b) => { b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0); });
+      return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good, restr };
+    };
+
+    // En çok oda bloğu veren adayı seç; eşitlikte en üstteki satır (adaylar sıralı denenir).
+    cands.sort((a, b) => a.hdr - b.hdr);
+    let best = null;
+    for (const cand of cands) {
+      const res = build(cand);
+      if (!best || res.blocks.length > best.blocks.length) best = res;
     }
-    const good = blocks.filter((b) => b.rows.length);
-    good.forEach((b) => { b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0); });
-    return { version: JQR.PARSER_VERSION, mealPlan, periods, blocks: good, restr };
+    return best;
   };
 
   // "Release", "Release days" → release; "Minimum Stay", "Min. Stay" → minStay; "Max. Stay" → maxStay.
