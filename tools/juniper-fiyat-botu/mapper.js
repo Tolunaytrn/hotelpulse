@@ -37,6 +37,9 @@
     // "P.P.P.D" (kişi başı/gün) satırları bilgilendirme amaçlıdır; gerçek DBL toplamıyla çakışmasın.
     if (/^\s*(p\s*\.?\s*p\s*\.?\s*p|per ?person|pp|max\b|day|release|min|calc|basis)/.test(l)) return null;
     const noPar = l.replace(/\([^)]*\)/g, ' ');
+    // Herhangi bir yerde geçen "PP" / "P.P" kişi-başı işaretidir (ör. "IN DBL PP" = DOUBLE/2).
+    // Gerçek DBL/SGL toplam satırıyla çakışmasın diye bu satırları bilgilendirme sayıp atlarız.
+    if (/\bp\s*\.?\s*p\b/.test(noPar)) return null;
     // "2+1 CHD" / "1+2 CHD" biçimi: yetişkin sayısı + çocuk sayısı.
     const mAK = noPar.match(/(\d)\s*\+\s*(\d)\s*(chd|child|children|[çc]ocuk)\b/);
     if (mAK) return { a: parseInt(mAK[1], 10), k: parseInt(mAK[2], 10), ranges: parseRanges(raw) };
@@ -278,6 +281,10 @@
   JQR.parseSheet = function (rows) {
     const t = JQR.parseTableSheet(rows);
     if (t && t.blocks.length) return t;
+    // Izgara biçimi (atlamalı sütun + çoklu tarih aralığı). Yalnızca kendi düzenini
+    // güvenle tanırsa blok döner; aksi halde null → rate biçimi denenir.
+    const g = JQR.parseGridSheet(rows);
+    if (g && g.blocks.length) return g;
     try {
       return JQR.parseRateSheet(rows);
     } catch (e) {
@@ -427,6 +434,118 @@
       if (!best || res.blocks.length > best.blocks.length) best = res;
     }
     return best;
+  };
+
+  // ---------- Izgara (grid) biçimi: atlamalı sütun + çoklu tarih aralığı ----------
+  // Ör. Incekum West: dönem başlığı satırında tarihler ÇİFTLER hâlinde (sütun c = başlangıç,
+  // c+1 = bitiş), çiftler 2 sütun arayla ard arda. Fiyatlar yalnız başlangıç sütunlarında.
+  // Hemen alttaki satır, bazı dönemler için 2. tarih aralığını taşıyabilir (aynı fiyat, kopuk
+  // tarih). Bu format bir dönemi birden çok tarihe yollar: her aralığı AYRI dönem olarak açarız
+  // (fiyat tekrar eder), böylece akışın gerisi (dönem seçimi, fiyat, kısıtlar) aynen çalışır.
+  JQR.parseGridSheet = function (rows) {
+    // 1) En uzun "kesintisiz seri-tarih" koşusunu bul (başlık satırı adayı).
+    let hdr = -1, runStart = -1, runLen = 0;
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r] || [];
+      let c = 0;
+      while (c < row.length) {
+        if (isDateSerial(row[c])) {
+          const s = c;
+          while (c < row.length && isDateSerial(row[c])) c++;
+          if (c - s > runLen) { runLen = c - s; runStart = s; hdr = r; }
+        } else c++;
+      }
+    }
+    if (hdr < 0 || runLen < 6) return null;
+    let len = runLen - (runLen % 2); // çift uzunluk (başlangıç/bitiş çiftleri)
+    const startCols = [];
+    for (let c = runStart; c < runStart + len; c += 2) startCols.push(c);
+    if (startCols.length < 3) return null;
+
+    // 2) Çiftlerin gerçekten başlangıç/bitiş olduğunu doğrula: her çiftte start<=end (≤~60 gün)
+    //    ve çiftlerin ÇOĞU bitişik (bir dönemin bitişi + 1 = sonraki başlangıç). Böylece
+    //    "başlangıçlar tek satırda, bitişler alt satırda" biçimi (parseRateSheet) ile karışmaz.
+    const srow = rows[hdr];
+    let contiguous = 0;
+    for (let i = 0; i < startCols.length; i++) {
+      const s = srow[startCols[i]], e = srow[startCols[i] + 1];
+      if (!(e >= s && e - s <= 60)) return null;
+      if (i > 0 && srow[startCols[i]] - srow[startCols[i - 1] + 1] === 1) contiguous++;
+    }
+    if (contiguous < Math.floor((startCols.length - 1) / 2)) return null;
+
+    // 3) Alt satır (hdr+1) bazı dönemler için 2. aralık taşıyor mu?
+    const row2 = rows[hdr + 1] || [];
+    const hasRow2 = startCols.some((c) => isDateSerial(row2[c]) && isDateSerial(row2[c + 1]));
+    const dataStart = hasRow2 ? hdr + 2 : hdr + 1;
+
+    // 4) Dönemleri aç: her başlangıç sütunu için 1. aralık (+ varsa 2. aralık), hepsi aynı .col.
+    const periods = [];
+    startCols.forEach((c) => {
+      periods.push({ col: c, start: serialToParts(srow[c]), end: serialToParts(srow[c + 1]) });
+      if (hasRow2 && isDateSerial(row2[c]) && isDateSerial(row2[c + 1])) {
+        periods.push({ col: c, start: serialToParts(row2[c]), end: serialToParts(row2[c + 1]) });
+      }
+    });
+    const firstCol = startCols[0];
+
+    // 5) Etiket sütunu: normalde 0; 0 boşsa metinli ilk sütun (parseRateSheet ile aynı mantık).
+    let labelCol = 0;
+    for (let c = 0; c < Math.max(firstCol, 1); c++) {
+      let n = 0;
+      for (let r = dataStart; r < rows.length; r++) {
+        const v = (rows[r] || [])[c];
+        if (typeof v === 'string' && v.trim() && !dateRange(v)) n++;
+      }
+      if (n > 0) { labelCol = c; break; }
+    }
+
+    // Genel Min Stay (üstte tek değer, ör. "Minimum Stay | 3"). Tüm dönemlere uygulanır.
+    let minGlobal = null;
+    for (let r = 0; r < rows.length; r++) {
+      const l0 = String((rows[r] || [])[0] == null ? '' : (rows[r] || [])[0]).trim().toLowerCase();
+      if (/^min(imum)?\.?\s*stay/.test(l0)) {
+        for (const cc of (rows[r] || [])) { if (typeof cc === 'number' && cc >= 1 && cc <= 90) { minGlobal = Math.round(cc); break; } }
+        if (minGlobal != null) break;
+      }
+    }
+
+    const blocks = [];
+    const restr = { release: null, minStay: null, maxStay: null };
+    let cur = null;
+    for (let r = dataStart; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const label = String(row[labelCol] == null ? '' : row[labelCol]).replace(/\s+/g, ' ').trim();
+      if (!label) continue;
+      // Alttaki idari/promosyon bölümleri fiyat tablosunu bitirir.
+      if (/^\*|promosyon|promotion|^early ?booking|a[cç][iı]klama|^remarks?\b|^notes?\b|^general ?notes?|^contract date/i.test(label)) break;
+      const num = (c) => (typeof row[c] === 'number' ? Math.round(row[c] * 100) / 100 : null);
+      const vals = periods.map((p) => num(p.col));
+      const hasNums = vals.some((v) => v !== null);
+      const rk = restrKind(label);
+      if (rk) { if (hasNums && !restr[rk]) restr[rk] = vals.map((v) => (v === null ? null : Math.round(v))); continue; }
+      if (/^allot?ment|kontenjan/i.test(label)) continue; // kontenjan satırı: atla
+      const occ = JQR.parseOcc(label);
+      if (occ && hasNums) {
+        if (!cur) continue;
+        if (!occ.ranges.length) {
+          for (let c = 1; c < firstCol; c++) {
+            if (c !== labelCol && typeof row[c] === 'string') occ.ranges.push(...parseRanges(row[c]));
+          }
+        }
+        cur.rows.push({ label: label + (occ.ranges.length ? ' [' + occ.ranges.map((x) => x.lo + '-' + x.hi).join(' / ') + ']' : ''), ...occ, v: vals });
+        continue;
+      }
+      if (hasNums) continue; // parse edilemeyen veri satırı (ör. "ROOM", "IN DBL PP") — blok sayma
+      cur = { name: label, rows: [] }; // sayısız metin satırı = oda başlığı
+      blocks.push(cur);
+    }
+    if (minGlobal != null && !restr.minStay) restr.minStay = periods.map(() => minGlobal);
+
+    const good = blocks.filter((b) => b.rows.length);
+    if (!good.length) return null;
+    good.forEach((b) => { b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0); });
+    return { version: JQR.PARSER_VERSION, mealPlan: '', periods, blocks: good, restr, format: 'grid' };
   };
 
   // "Release", "Release days" → release; "Minimum Stay", "Min. Stay" → minStay; "Max. Stay" → maxStay.
