@@ -23,6 +23,9 @@ ve sadece yönetici ile "Test oteli" (`features.beta`) işaretli oteller giriş 
 Beta ve canlı aynı Supabase projesini kullanır. Şema değişiklikleri sadece ekleme
 şeklinde yapılır (yeni kolon/tablo); canlı sürümün kullandığı hiçbir şey silinmez.
 
+## Yapılacaklar
+Rafa kaldırılan ve sıradaki işler: `ROADMAP.md`.
+
 ## Yedekler
 - Her gece 03:30 (TR) `hp_backup.take_snapshot('daily')` (pg_cron `hp-daily-backup`) tüm otel verilerini
   `hp_backup.snapshots` tablosuna JSON olarak alır. Saklama: günlük 14 gün, Pazar yedekleri 12 hafta, elle alınanlar 90 gün.
