@@ -835,15 +835,20 @@
   function render() {
     const logEl = root.querySelector('.log');
     const keepScroll = logEl && logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
-    // Panelin kaydırma konumunu koru: aksi halde her log satırında panel baştan kurulup
-    // en üste zıplıyor, kullanıcı aşağı inip "Durdur"a ulaşamıyordu.
+    // Panelin kaydırma konumunu koru: aksi halde bir kutucuğa tıklayınca (render yeniden
+    // kurar) panel ve iç listeler en üste zıplıyordu. .box + data-sk'li iç listeler saklanır.
     const oldBox = root.querySelector('.box');
     const boxScroll = oldBox ? oldBox.scrollTop : 0;
+    const subScroll = {};
+    root.querySelectorAll('[data-sk]').forEach((e) => { subScroll[e.getAttribute('data-sk')] = e.scrollTop; });
     root.innerHTML = '';
     root.append(el('style', null, css));
     const box = el('div', { class: 'box' });
     root.append(box);
-    if (boxScroll) setTimeout(() => { box.scrollTop = boxScroll; }, 0);
+    setTimeout(() => {
+      if (boxScroll) box.scrollTop = boxScroll;
+      Object.keys(subScroll).forEach((k) => { const e = root.querySelector('[data-sk="' + k + '"]'); if (e) e.scrollTop = subScroll[k]; });
+    }, 0);
     box.append(el('div', { class: 'hd', on: { click: () => { state.aui.open = !state.aui.open; save(['aui']); render(); } } },
       el('b', null, 'Juniper Otomatik Mod', el('span', { class: 'by' }, 'Made by Tolunay Turan')),
       el('span', null, running ? '⏳' : '', state.aui.open ? ' –' : ' +')));
@@ -909,7 +914,7 @@
       const head = el('div', { class: 'row' },
         el('button', { class: 'btn sec sm', on: { click: () => setSel(sh.periods.map((_, i) => i)) } }, 'Tümü'),
         el('button', { class: 'btn sec sm', on: { click: () => setSel([]) } }, 'Hiçbiri'));
-      const perList = el('div', { class: 'perlist' });
+      const perList = el('div', { class: 'perlist', 'data-sk': 'per' });
       sh.periods.forEach((p, i) => {
         const eff = JQR.effRange(p.start, p.end, y);
         const past = !eff;
@@ -929,7 +934,7 @@
       const head = el('div', { class: 'row' },
         el('button', { class: 'btn sec sm', on: { click: () => setRsel(sh.blocks.map((_, i) => i)) } }, 'Tümü'),
         el('button', { class: 'btn sec sm', on: { click: () => setRsel([]) } }, 'Hiçbiri'));
-      const roomList = el('div', { class: 'perlist' });
+      const roomList = el('div', { class: 'perlist', 'data-sk': 'room' });
       sh.blocks.forEach((b, i) => {
         roomList.append(el('label', { class: 'perrow' },
           el('input', { type: 'checkbox', checked: rselS.has(i),
@@ -946,7 +951,7 @@
         const head = el('div', { class: 'row' },
           el('button', { class: 'btn sec sm', on: { click: () => setOsel(offerList().map((_, i) => i)) } }, 'Tümü'),
           el('button', { class: 'btn sec sm', on: { click: () => setOsel([]) } }, 'Hiçbiri'));
-        const offL = el('div', { class: 'perlist' });
+        const offL = el('div', { class: 'perlist', 'data-sk': 'off' });
         offerList().forEach((ofr, i) => {
           const sd = (p) => (p ? JQR.formatDate(p, y).slice(0, 5) : '?');
           const lab = '%' + ofr.pct + '  kon. ' + sd(ofr.accomStart) + '–' + sd(ofr.accomEnd) + ' · satış ' + sd(ofr.bookStart) + '–' + sd(ofr.bookEnd);
@@ -1084,7 +1089,7 @@
         const head = el('div', { class: 'row' },
           el('button', { class: 'btn sec sm', on: { click: () => setOsel(list.map((_, i) => i)) } }, 'Tümü'),
           el('button', { class: 'btn sec sm', on: { click: () => setOsel([]) } }, 'Hiçbiri'));
-        const offL = el('div', { class: 'perlist' });
+        const offL = el('div', { class: 'perlist', 'data-sk': 'off' });
         list.forEach((ofr, i) => {
           const sd = (p) => (p ? JQR.formatDate(p, '').slice(0, 5) : '?');
           const lab = '%' + ofr.pct + (ofr.roomType ? ' [' + ofr.roomType + ']' : '') +
