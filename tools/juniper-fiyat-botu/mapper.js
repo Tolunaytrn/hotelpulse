@@ -713,12 +713,21 @@
     const vals = sheet.restr && sheet.restr[key];
     if (!vals) return [];
     const toDate = (p) => Date.UTC(p.y, p.m - 1, p.d);
+    // Dönemler Excel'de sütun sırasında olabilir (yaz/kış kontratı iç içe), tarih
+    // sırasında değil. Önce tarihe göre sırala, sonra aynı değerli ve tarihleri
+    // bitişik (0–1 gün) dönemleri birleştir. Aksi halde sıra dışı bir dönem
+    // bitişi başlangıcından önce olan bozuk aralık üretip tarih atlatıyordu.
+    const order = sheet.periods
+      .map((p, i) => i)
+      .filter((i) => vals[i] !== null && vals[i] !== undefined)
+      .sort((a, b) => toDate(sheet.periods[a].start) - toDate(sheet.periods[b].start));
     const out = [];
-    sheet.periods.forEach((p, i) => {
+    order.forEach((i) => {
+      const p = sheet.periods[i];
       const v = vals[i];
-      if (v === null || v === undefined) return;
       const last = out[out.length - 1];
-      const contiguous = last && toDate(p.start) - toDate(last.end) <= 86400000 && last.periods[last.periods.length - 1] === i - 1;
+      const diff = last ? toDate(p.start) - toDate(last.end) : null;
+      const contiguous = last && diff >= 0 && diff <= 86400000;
       if (last && last.value === v && contiguous) {
         last.end = p.end;
         last.periods.push(i);
