@@ -243,6 +243,10 @@
       const iso = (p) => p.y * 10000 + p.m * 100 + p.d;
       const ti = iso(t);
       const yOv = (p) => (y ? { d: p.d, m: p.m, y: parseInt(y, 10) } : p);
+      // O otelin tüm indirim oda-tipleri: bir Juniper odası bunların EN YAKININA atanır.
+      // Böylece "Standard Sea View" indirimi, Juniper'da Standard/Single/Triple Standard Sea
+      // View diye bölünmüşse hepsine girer; ama ayrı bir "Single ..." satırı varsa ona gider.
+      const roomTypes = Array.from(new Set(offerList().map((o2) => o2.roomType).filter(Boolean)));
       offerList().forEach((ofr, i) => {
         if (!osel.has(i)) return;
         const accS = yOv(ofr.accomStart), accE = yOv(ofr.accomEnd);
@@ -255,6 +259,7 @@
         const room = ofr.roomType || '';
         steps.push({
           type: 'offer', pct: ofr.pct, name, accomIni, accomFin, bookIni, bookFin, room,
+          allRooms: room ? roomTypes : [],
           label: 'İndirim ' + name + (room ? ' [' + room + ']' : '') + ': konaklama ' + accomIni.slice(0, 5) + '–' + accomFin.slice(0, 5) +
             ', satış ' + (bookIni ? bookIni.slice(0, 5) : '?') + '–' + (bookFin ? bookFin.slice(0, 5) : '?'),
         });
@@ -438,15 +443,17 @@
     const r = await callMain('offer', {
       accomIni: step.accomIni, accomFin: step.accomFin,
       bookIni: step.bookIni, bookFin: step.bookFin,
-      pct: step.pct, name: step.name, room: step.room || '', open: contractStart(),
+      pct: step.pct, name: step.name, room: step.room || '', allRooms: step.allRooms || [], open: contractStart(),
     }, 90000);
     if (!r.ok) fail(r.error);
     // Oda bazlı indirimde Juniper odası eşleşmediyse: yanlış odaya/tüm odalara girmektense atla.
     if (r.roomSkip) {
-      step.note = '⚠ ' + step.name + ' [' + (step.room || '') + '] atlandı — Juniper odası eşleşmedi, elle girin';
+      step.note = '⚠ ' + step.name + ' [' + (step.room || '') + '] atlandı — eşleşen Juniper odası yok, elle girin';
       log('  ' + step.note);
+      if (r.seen && r.seen.length) log('    (Juniper odaları: ' + r.seen.join(' | ') + ')');
       return;
     }
+    if (r.matched && r.matched.length) log('  Odalar: ' + r.matched.join(', '));
     const rb = r.readback || {};
     if (rb.disc != null && String(rb.disc).replace(/\s/g, '') !== String(step.pct)) {
       fail('Pencerede görünen indirim oranı ' + rb.disc + ', beklenen ' + step.pct + '.');

@@ -195,7 +195,7 @@
     return null;
   }
 
-  async function offer({ accomIni, accomFin, bookIni, bookFin, pct, name, room, open }) {
+  async function offer({ accomIni, accomFin, bookIni, bookFin, pct, name, room, allRooms, open }) {
     let w = offerFrame();
     let opened = null;
     if (!w) {
@@ -230,28 +230,49 @@
       return true;
     };
 
-    // 0) Oda hedefi: oda bazlı indirimse ilgili Juniper odasını bul. Eşleşmezse HİÇBİR
-    //    şey girmeden pencereyi kapat ve atla (yanlış odaya/tüm odalara girmek yerine).
-    let roomBox = null;
+    // 0) Oda hedefi: oda bazlı indirimse Juniper odalarını eşleştir. Her Juniper odasını
+    //    o otelin TÜM indirim oda-tiplerinden (allRooms) EN YAKININA atarız; bu indirime
+    //    atanan tüm odalar işaretlenir. Böylece "Standard Sea View" indirimi, Juniper'da
+    //    Standard/Single/Triple Standard Sea View diye bölünmüşse hepsine girer; ama ayrı bir
+    //    "Single ..." satırı da varsa Single olan ona gider (çift girilmez). Hiç eşleşme
+    //    yoksa HİÇBİR şey girmeden kapat ve atla (yanlış odaya girmek yerine).
+    let roomBoxes = [];
+    const seen = [];
     if (room && String(room).trim()) {
-      const rtok = (s) => String(s).toUpperCase().split(/[^A-Z0-9ÇĞİÖŞÜ]+/).filter((t) => t && ['ROOM', 'ROOMS', 'THE', 'AND', 'WITH', 'ODA', 'TIPI', 'TYPE'].indexOf(t) < 0);
+      const rtok = (s) => String(s).toUpperCase()
+        .replace(/\bSTANDART\b/g, 'STANDARD').replace(/\bSGL\b/g, 'SINGLE')
+        .replace(/\bDBL\b/g, 'DOUBLE').replace(/\bTRP\b/g, 'TRIPLE').replace(/\bTRPL\b/g, 'TRIPLE')
+        .split(/[^A-Z0-9ÇĞİÖŞÜ]+/)
+        .filter((t) => t && ['ROOM', 'ROOMS', 'THE', 'AND', 'WITH', 'ODA', 'TIPI', 'TYPE', 'VIEW', 'SIDE'].indexOf(t) < 0);
       const rjac = (a, b) => { const A = new Set(a), B = new Set(b); let i = 0; A.forEach((t) => { if (B.has(t)) i++; }); const u = new Set([...A, ...B]).size; return u ? i / u : 0; };
       const labelOf = (e) => {
         let t = '';
-        const lf = doc.querySelector('label[for="' + e.id + '"]'); if (lf) t = lf.textContent;
-        if (!t) { const c = wcmp(e.id); if (c && c.boxLabel) t = c.boxLabel; }
+        const c = wcmp(e.id); if (c && c.boxLabel) t = c.boxLabel;
+        if (!t) { const lf = doc.querySelector('label[for="' + e.id + '"]'); if (lf) t = lf.textContent; }
         if (!t && e.parentElement) t = e.parentElement.textContent;
         return (t || '').replace(/\s+/g, ' ').trim();
       };
-      const want = rtok(room);
+      const opts = ((allRooms && allRooms.length) ? allRooms : [room]).map((r) => ({ name: r, tok: rtok(r) }));
       const boxes = Array.prototype.slice.call(doc.querySelectorAll('input[id^="hab_"]')).filter((e) => e.id !== 'hab_0');
-      let bestS = 0, bestLab = '';
-      boxes.forEach((e) => { const lab = labelOf(e); const s = rjac(want, rtok(lab)); if (s > bestS) { bestS = s; roomBox = e; bestLab = lab; } });
-      if (!roomBox || bestS < 0.34) {
+      boxes.forEach((e) => {
+        const lab = labelOf(e); seen.push(lab);
+        const have = new Set(rtok(lab));
+        // Aday = oda-tipinin TÜM kelimeleri bu Juniper odasında var (alt-küme). Birden çok
+        // aday varsa en yüksek benzerlik, eşitlikte en çok kelimeli (en özgül) kazanır.
+        let bi = -1, bs = -1, blen = -1;
+        opts.forEach((o, oi) => {
+          if (!o.tok.length) return;
+          if (!o.tok.every((t) => have.has(t))) return;
+          const s = rjac(o.tok, Array.from(have));
+          if (s > bs || (s === bs && o.tok.length > blen)) { bs = s; blen = o.tok.length; bi = oi; }
+        });
+        if (bi >= 0 && opts[bi].name === room) roomBoxes.push({ e: e, lab: lab });
+      });
+      if (!roomBoxes.length) {
         const close = doc.getElementById('btnCerrar-btnEl'); if (close) close.click();
-        return { opened, roomSkip: true, warn: ['Oda "' + room + '" Juniper oda listesinde eşleşmedi; atlandı.'] };
+        return { opened, roomSkip: true, seen: seen, warn: ['Oda "' + room + '" eşleşmedi; atlandı.'] };
       }
-      warn.push('Oda "' + room + '" → "' + bestLab + '" seçildi.');
+      warn.push('Oda "' + room + '" → ' + roomBoxes.map((m) => m.lab).join(', ') + ' (' + roomBoxes.length + ' oda).');
     }
 
     // 1) Konaklama tarihi (Ranges) — kısıttaki multiFechas1 ile birebir aynı.
@@ -265,12 +286,11 @@
 
     // 2) Haftanın tüm günleri
     for (let i = 0; i < 7; i++) { const cb = doc.getElementById('diaSem' + i); if (cb && !cb.checked) cb.checked = true; }
-    // 3) Odalar: oda bazlıysa yalnız o oda; değilse tümü (hab_0).
-    if (roomBox) {
+    // 3) Odalar: oda bazlıysa eşleşen odalar; değilse tümü (hab_0).
+    if (roomBoxes.length) {
       const all = doc.getElementById('hab_0');
       if (all && all.checked) all.click();
-      if (!roomBox.checked) roomBox.click();
-      if (!roomBox.checked) roomBox.checked = true;
+      roomBoxes.forEach((m) => { if (!m.e.checked) m.e.click(); if (!m.e.checked) m.e.checked = true; });
     } else {
       const all = doc.getElementById('hab_0');
       if (all && !all.checked) all.click();
@@ -308,7 +328,7 @@
 
     const read = (id) => { const e = doc.getElementById(id); return e ? e.value : undefined; };
     return {
-      opened, warn,
+      opened, warn, seen: seen, matched: roomBoxes.map((m) => m.lab),
       readback: {
         name: read('nombreen'), type: read('comboOfertas-inputEl'),
         disc: read('campoDescuentoEar'),
