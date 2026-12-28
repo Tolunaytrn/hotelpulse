@@ -741,10 +741,15 @@
   function render() {
     const logEl = root.querySelector('.log');
     const keepScroll = logEl && logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
+    // Panelin kaydırma konumunu koru: aksi halde her log satırında panel baştan kurulup
+    // en üste zıplıyor, kullanıcı aşağı inip "Durdur"a ulaşamıyordu.
+    const oldBox = root.querySelector('.box');
+    const boxScroll = oldBox ? oldBox.scrollTop : 0;
     root.innerHTML = '';
     root.append(el('style', null, css));
     const box = el('div', { class: 'box' });
     root.append(box);
+    if (boxScroll) setTimeout(() => { box.scrollTop = boxScroll; }, 0);
     box.append(el('div', { class: 'hd', on: { click: () => { state.aui.open = !state.aui.open; save(['aui']); render(); } } },
       el('b', null, 'Juniper Otomatik Mod', el('span', { class: 'by' }, 'Made by Tolunay Turan')),
       el('span', null, running ? '⏳' : '', state.aui.open ? ' –' : ' +')));
@@ -800,6 +805,9 @@
         grp('release').length ? el('div', null, 'Release: ' + fmtG('release') + (excelHas(sh, 'release') ? '' : ' (elle)')) : el('div', { class: 'muted' }, 'Release: Excel\'de yok'),
         el('div', { class: 'muted' }, 'Kontrat başlangıcı: ' + (cs || 'bilinmiyor (Quick Rates bir kez açılınca öğrenilir)')))));
 
+    // Seçim kutuları (dönem/oda/indirim) yalnız bot DURURKEN gösterilir. Çalışırken
+    // gizlenir ki panel kısalsın; "Durdur" ve ilerleme/log her zaman görünür kalsın.
+    if (!running) {
     // Dönem seçimi: sadece işaretli dönemler girilir (varsayılan: hepsi)
     const selS = selSet();
     const perBox = el('div', { class: 'persel' });
@@ -863,6 +871,7 @@
       offBox.append(el('div', { class: 'muted', style: 'margin-top:3px' }, 'Early Booking indirimleri — Type=Early booking, oda=All, kişi başı; isim ve % = oran. "Yapılacaklar"da 4. maddeyi açın. Satış tarihi "?" ise o teklifte Booking date boş bırakılır (kontrol edin).'));
       bd.append(offBox);
     }
+    } // if (!running) — seçim kutuları
 
     // Excel'de olmayan kısıtlar için elle değer (tüm Excel dönemlerine uygulanır)
     const missing = ['minStay', 'maxStay', 'release'].filter((k) => !excelHas(sh, k));
