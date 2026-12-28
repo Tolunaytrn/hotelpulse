@@ -571,12 +571,26 @@
   }
 
   // ---------- Çalıştırma ----------
+  // arun kaydını sık sık değil, en çok ~1.2 sn'de bir yaz (log satırı başına storage yazmak
+  // büyük işlerde pahalı). Durdur/bitiş yollarında ayrıca doğrudan kaydedilir.
+  let arunSaveT = null;
+  function saveArunSoon() {
+    if (arunSaveT) return;
+    arunSaveT = setTimeout(() => { arunSaveT = null; save(['arun']); }, 1200);
+  }
   function log(text) {
     if (!state.arun) return;
     state.arun.log.push(text);
     if (state.arun.log.length > 300) state.arun.log.splice(0, state.arun.log.length - 300);
-    save(['arun']);
-    render();
+    saveArunSoon();
+    // ÖNEMLİ: her log satırında tüm paneli yeniden kurma (büyük Excel'de donmaya yol açıyordu).
+    // Sadece log metnini ve ilerleme satırını yerinde güncelle; panel yoksa bir kez tam çiz.
+    const lg = root.querySelector('.log');
+    if (!lg) { render(); return; }
+    lg.textContent = state.arun.log.join('\n');
+    lg.scrollTop = lg.scrollHeight;
+    const pr = root.querySelector('.prog');
+    if (pr) pr.textContent = 'İlerleme: ' + Math.min(state.arun.idx, state.arun.steps.length) + ' / ' + state.arun.steps.length + ' adım';
   }
 
   async function run(resume) {
@@ -598,6 +612,7 @@
     stopReq = false;
     message = null;
     state.arun.status = 'running';
+    render(); // çalışma düzenine geç (seçim kutuları gizlensin, Durdur/log görünsün)
     log('▶ Başladı (' + new Date().toLocaleTimeString() + ')');
     const run0 = state.arun;
     let firstPrice = !resume;
@@ -996,7 +1011,7 @@
     }
     if (message) bd.append(el('div', { class: 'msg ' + message.type }, message.text));
     if (ar) {
-      bd.append(el('div', { class: 'muted' }, 'İlerleme: ' + Math.min(ar.idx, ar.steps.length) + ' / ' + ar.steps.length + ' adım'));
+      bd.append(el('div', { class: 'muted prog' }, 'İlerleme: ' + Math.min(ar.idx, ar.steps.length) + ' / ' + ar.steps.length + ' adım'));
       const lg = el('div', { class: 'log' }, ar.log.join('\n'));
       bd.append(lg);
       if (keepScroll !== false) setTimeout(() => { lg.scrollTop = lg.scrollHeight; }, 0);
