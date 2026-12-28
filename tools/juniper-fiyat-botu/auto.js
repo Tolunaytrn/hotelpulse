@@ -46,7 +46,47 @@
   }
   function planKey() {
     const p = state.plan;
-    return p ? p.fileName + '@' + (p.loadedAt || 0) + '#' + (p.sheetIdx || 0) : '';
+    if (!p) return '';
+    let k = p.fileName + '@' + (p.loadedAt || 0) + '#' + (p.sheetIdx || 0);
+    if (p.kind === 'bedbank') k += '~' + (p.hotel || selectedHotel() || '');
+    return k;
+  }
+
+  // ---------- Bedbank (çok otelli indirim maili) ----------
+  function isBedbank() { const sh = sheet(); return !!(sh && sh.format === 'bedbank'); }
+  function bedbankActions() { const sh = sheet(); return (sh && sh.bedbank && sh.bedbank.actions) ? sh.bedbank.actions : []; }
+  function bedbankHotels() { const sh = sheet(); return (sh && sh.bedbank && sh.bedbank.hotels) ? sh.bedbank.hotels : []; }
+  // Juniper'da açık olan kontratın otel adı (sayfadaki gizli input).
+  function openHotelName() {
+    for (const id of ['nombreAlo', 'nombreAlo-inputEl']) {
+      const e = document.getElementById(id);
+      if (e && e.value && String(e.value).trim()) return String(e.value).trim();
+    }
+    return '';
+  }
+  function hotelScore(a, b) {
+    const ta = new Set(JQR.tokens(a)); const tb = JQR.tokens(b);
+    if (!ta.size || !tb.length) return 0;
+    let inter = 0; const seen = new Set();
+    tb.forEach((t) => { if (ta.has(t) && !seen.has(t)) { inter++; seen.add(t); } });
+    const uni = new Set([...ta, ...tb]).size;
+    return uni ? inter / uni : 0;
+  }
+  function matchHotel(open, hotels) {
+    if (!open) return null;
+    let best = null, bestS = 0;
+    hotels.forEach((h) => { const s = hotelScore(open, h); if (s > bestS) { bestS = s; best = h; } });
+    return bestS >= 0.3 ? best : null;
+  }
+  // Kullanıcı seçtiyse o; yoksa açık otele göre eşleş; yoksa dosyada tek otel varsa o.
+  function selectedHotel() {
+    const hotels = bedbankHotels();
+    if (!hotels.length) return null;
+    const p = state.plan;
+    if (p && p.hotel && hotels.indexOf(p.hotel) >= 0) return p.hotel;
+    const m = matchHotel(openHotelName(), hotels);
+    if (m) return m;
+    return hotels.length === 1 ? hotels[0] : null;
   }
   function contractStart() {
     const b = state.bounds[contractKey];
@@ -123,7 +163,16 @@
   }
 
   // İndirim seçimi: state.aopt.osel[planKey] = seçili Early Booking indeksleri. Kayıt yoksa → hepsi.
-  function offerList() { const sh = sheet(); return (sh && sh.offers) ? sh.offers : []; }
+  function offerList() {
+    const sh = sheet();
+    if (!sh) return [];
+    if (sh.format === 'bedbank') {
+      const hotel = selectedHotel();
+      if (!hotel) return [];
+      return bedbankActions().filter((a) => a.hotel === hotel);
+    }
+    return sh.offers || [];
+  }
   function oselIdxArr() {
     const ofs = offerList();
     const stored = state.aopt.osel && state.aopt.osel[planKey()];
@@ -187,7 +236,8 @@
       });
     });
     // Early Booking indirimleri (fiyat ve kısıtlardan sonra, Confirm'den önce).
-    if (o.offers && offerList().length) {
+    // Bedbank modunda indirimler işin kendisidir → o.offers kapalı olsa da üretilir.
+    if ((o.offers || isBedbank()) && offerList().length) {
       const osel = oselSet();
       const t = JQR.todayParts();
       const iso = (p) => p.y * 10000 + p.m * 100 + p.d;
@@ -202,9 +252,10 @@
         const bookIni = ofr.bookStart ? JQR.formatDate(ofr.bookStart, '') : '';
         const bookFin = ofr.bookEnd ? JQR.formatDate(ofr.bookEnd, '') : '';
         const name = '%' + ofr.pct;
+        const room = ofr.roomType || '';
         steps.push({
-          type: 'offer', pct: ofr.pct, name, accomIni, accomFin, bookIni, bookFin,
-          label: 'İndirim ' + name + ': konaklama ' + accomIni.slice(0, 5) + '–' + accomFin.slice(0, 5) +
+          type: 'offer', pct: ofr.pct, name, accomIni, accomFin, bookIni, bookFin, room,
+          label: 'İndirim ' + name + (room ? ' [' + room + ']' : '') + ': konaklama ' + accomIni.slice(0, 5) + '–' + accomFin.slice(0, 5) +
             ', satış ' + (bookIni ? bookIni.slice(0, 5) : '?') + '–' + (bookFin ? bookFin.slice(0, 5) : '?'),
         });
       });
@@ -387,9 +438,15 @@
     const r = await callMain('offer', {
       accomIni: step.accomIni, accomFin: step.accomFin,
       bookIni: step.bookIni, bookFin: step.bookFin,
-      pct: step.pct, name: step.name, open: contractStart(),
+      pct: step.pct, name: step.name, room: step.room || '', open: contractStart(),
     }, 90000);
     if (!r.ok) fail(r.error);
+    // Oda bazlı indirimde Juniper odası eşleşmediyse: yanlış odaya/tüm odalara girmektense atla.
+    if (r.roomSkip) {
+      step.note = '⚠ ' + step.name + ' [' + (step.room || '') + '] atlandı — Juniper odası eşleşmedi, elle girin';
+      log('  ' + step.note);
+      return;
+    }
     const rb = r.readback || {};
     if (rb.disc != null && String(rb.disc).replace(/\s/g, '') !== String(step.pct)) {
       fail('Pencerede görünen indirim oranı ' + rb.disc + ', beklenen ' + step.pct + '.');
@@ -772,7 +829,7 @@
 
     bd.append(el('div', { class: 'row' },
       el('label', null, 'Excel:'),
-      el('input', { type: 'file', accept: '.xlsx', disabled: running, on: { change: (e) => { const f = e.target.files[0]; e.target.value = ''; loadExcel(f); } } })));
+      el('input', { type: 'file', accept: '.xlsx,.xls', disabled: running, on: { change: (e) => { const f = e.target.files[0]; e.target.value = ''; loadExcel(f); } } })));
     const sh = sheet();
     if (!sh) {
       bd.append(el('div', { class: 'muted' }, 'Kontratın Excel dosyasını seçin.'));
@@ -780,6 +837,7 @@
       bd.append(el('div', { class: 'credit' }, 'Made by Tolunay Turan'));
       return;
     }
+    if (isBedbank()) { renderBedbank(bd); return; }
     const y = state.settings.year;
     bd.append(el('div', { class: 'row' },
       el('label', null, 'Yıl:'),
@@ -910,6 +968,11 @@
         el('span', null, 'işlemde bir Confirm (0 = sadece en sonda)')) : el('div', { class: 'muted' }, '   Confirm kapalı: bot tüm fiyatları girer, sonunda sen "Confirm"e basarsın.'),
       opt('check', 'İlk dönemi kaydetmeden önce durup kontrol ettir (isteğe bağlı)')));
 
+    renderRunControls(bd, keepScroll);
+  }
+
+  // Başlat/Durdur/Devam düğmeleri + ilerleme + log (fiyat ve bedbank modları ortak).
+  function renderRunControls(bd, keepScroll) {
     const ar = state.arun && state.arun.planKey === planKey() ? state.arun : null;
     const canResume = ar && ar.status !== 'done' && ar.idx < ar.steps.length && !running;
     const btns = el('div', { class: 'row' });
@@ -941,6 +1004,75 @@
     bd.append(el('div', { class: 'credit' }, 'Made by Tolunay Turan'));
   }
 
+  // Bedbank modu arayüzü: otel seç → o otelin indirimleri → Başlat (fiyat akışından ayrı).
+  function renderBedbank(bd) {
+    const logEl = root.querySelector('.log');
+    const keepScroll = logEl && logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
+    const hotels = bedbankHotels();
+    const acts = bedbankActions();
+    const open = openHotelName();
+    const hotel = selectedHotel();
+
+    bd.append(el('div', { class: 'sum' },
+      el('div', null, el('b', null, state.plan.fileName)),
+      el('div', null, '📋 Bedbank indirim listesi: ' + acts.length + ' aksiyon, ' + hotels.length + ' otel'),
+      el('div', { class: 'muted' }, 'Juniper\'da açık otel: ' + (open || 'okunamadı') + (hotel ? ' → eşleşen: ' + hotel : ''))));
+
+    // Otel seçici: sayıları ile birlikte. Varsayılan: açık otele eşleşen.
+    const count = {};
+    acts.forEach((a) => { count[a.hotel] = (count[a.hotel] || 0) + 1; });
+    const sel = el('select', { disabled: running, style: 'max-width:260px',
+      on: { change: (e) => { state.plan.hotel = e.target.value || null; state.arun = null; save(['plan', 'arun']); render(); } } });
+    sel.append(el('option', { value: '' }, '— Otel seçin —'));
+    hotels.forEach((h) => {
+      const o = el('option', { value: h }, h + ' (' + count[h] + ')');
+      if (h === hotel) o.selected = true;
+      sel.append(o);
+    });
+    bd.append(el('div', { class: 'row' }, el('label', null, 'Otel:'), sel));
+
+    if (!hotel) {
+      bd.append(el('div', { class: 'msg warn' }, 'Önce bu listeden, Juniper\'da açık olan oteli seçin. Botun gireceği indirimler o otele aittir.'));
+      if (message) bd.append(el('div', { class: 'msg ' + message.type }, message.text));
+      bd.append(el('div', { class: 'credit' }, 'Made by Tolunay Turan'));
+      return;
+    }
+
+    // İndirim listesi (seçili otel). Oda bazlı olanlar [oda] etiketiyle gösterilir.
+    const list = offerList();
+    const nRoom = list.filter((a) => a.roomType).length;
+    if (!running) {
+      const oS = oselSet();
+      const offBox = el('div', { class: 'persel' });
+      offBox.append(el('div', { class: 'row' },
+        el('label', null, 'İndirimler:'),
+        el('span', { class: 'muted' }, oS.size + '/' + list.length + ' seçili'),
+        el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setOsel(list.map((_, i) => i)) } }, 'Tümü'),
+        el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setOsel([]) } }, 'Hiçbiri')));
+      const offL = el('div', { class: 'perlist' });
+      list.forEach((ofr, i) => {
+        const sd = (p) => (p ? JQR.formatDate(p, '').slice(0, 5) : '?');
+        const lab = '%' + ofr.pct + (ofr.roomType ? ' [' + ofr.roomType + ']' : '') +
+          '  kon. ' + sd(ofr.accomStart) + '–' + sd(ofr.accomEnd) + ' · satış ' + sd(ofr.bookStart) + '–' + sd(ofr.bookEnd);
+        offL.append(el('label', { class: 'perrow' },
+          el('input', { type: 'checkbox', checked: oS.has(i), disabled: running, on: { change: (e) => toggleOffer(i, e.target.checked) } }),
+          el('span', null, lab)));
+      });
+      offBox.append(offL);
+      offBox.append(el('div', { class: 'muted', style: 'margin-top:3px' },
+        'Her biri: Offers penceresi → Early booking, kişi başı, isim/% = oran → Add and close.' +
+        (nRoom ? ' ' + nRoom + ' tanesi oda bazlı; bot ilgili Juniper odasını eşleştirir, eşleşmezse o indirimi atlar (elle girin).' : ' Oda = All.')));
+      bd.append(offBox);
+    }
+
+    bd.append(el('div', null,
+      el('label', null, 'Yapılacaklar:'),
+      el('div', { class: 'muted' }, 'İndirimler (Early Booking) girilir.'),
+      opt('autoConfirm', 'Confirm\'e BOT bassın (kapalı önerilir — sen basarsın)')));
+
+    renderRunControls(bd, keepScroll);
+  }
+
   // Excel seçilince birkaç saniye sonra kendiliğinden başlar (iptal edilebilir).
   let autoTimer = null;
   let autoLeft = 0;
@@ -967,6 +1099,32 @@
     message = null;
     try {
       const wb = await JQR.readXlsx(await f.arrayBuffer());
+
+      // Bedbank "aksiyon" indirim maili mi? (çok otelli, her satır bir erken rez. indirimi)
+      let bbActions = [];
+      wb.sheets.forEach((s) => { try { bbActions = bbActions.concat(JQR.parseBedbank(s.rows) || []); } catch (e) { /* değil */ } });
+      if (bbActions.length) {
+        const hotels = [];
+        bbActions.forEach((a) => { if (hotels.indexOf(a.hotel) < 0) hotels.push(a.hotel); });
+        const parsed = {
+          version: JQR.PARSER_VERSION, format: 'bedbank',
+          periods: [], blocks: [], restr: {},
+          bedbank: { actions: bbActions, hotels },
+        };
+        state.plan = { fileName: f.name, kind: 'bedbank', sheets: [{ name: wb.sheets[0].name || 'Bedbank', parsed }], sheetIdx: 0, loadedAt: Date.now() };
+        state.arun = null;
+        await save(['plan', 'arun']);
+        const open = openHotelName();
+        const m = matchHotel(open, hotels);
+        message = {
+          type: 'ok',
+          text: 'Bedbank indirim listesi yüklendi: ' + f.name + ' — ' + bbActions.length + ' aksiyon, ' + hotels.length + ' otel.' +
+            (m ? ' Açık otel: ' + m + '.' : (open ? ' Açık otel (' + open + ') listede eşleşmedi — oteli seçin.' : ' Oteli seçin.')),
+        };
+        render();
+        return;
+      }
+
       const sheets = [];
       const errors = [];
       wb.sheets.forEach((s) => {

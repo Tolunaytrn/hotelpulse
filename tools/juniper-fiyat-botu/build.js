@@ -7,7 +7,7 @@ const JO = require('javascript-obfuscator');
 
 const SRC = __dirname;
 const OUT = process.argv[2] || path.join(SRC, 'dist');
-const JS = ['xlsx.js', 'mapper.js', 'license.js', 'content.js', 'auto.js', 'page.js', 'restr_page.js', 'bg.js'];
+const JS = ['xlsx.js', 'xls.js', 'mapper.js', 'license.js', 'content.js', 'auto.js', 'page.js', 'restr_page.js', 'bg.js'];
 const COPY = ['manifest.json', 'KURULUM.md'];
 
 // NOT: renameGlobals/renameProperties KAPALI olmalı — window.JQR, window.JQRLic ve

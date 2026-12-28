@@ -65,6 +65,12 @@
 
   // Dönüş: { sheets: [{name, rows: [[...]]}] }  hücre değerleri: sayı, metin ya da null
   JQR.readXlsx = async function (arrayBuffer) {
+    // Eski .xls (OLE2/CFB) dosyası mı? İmza: D0 CF 11 E0 → xls.js'e yönlendir.
+    const head = new Uint8Array(arrayBuffer instanceof Uint8Array ? arrayBuffer.buffer : arrayBuffer, 0, 4);
+    if (head[0] === 0xD0 && head[1] === 0xCF && head[2] === 0x11 && head[3] === 0xE0) {
+      if (!JQR.readXls) throw new Error('.xls okuyucu yüklenmedi.');
+      return JQR.readXls(arrayBuffer);
+    }
     const zip = await unzip(arrayBuffer);
 
     const shared = [];

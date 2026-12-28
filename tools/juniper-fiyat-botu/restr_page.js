@@ -195,7 +195,7 @@
     return null;
   }
 
-  async function offer({ accomIni, accomFin, bookIni, bookFin, pct, name, open }) {
+  async function offer({ accomIni, accomFin, bookIni, bookFin, pct, name, room, open }) {
     let w = offerFrame();
     let opened = null;
     if (!w) {
@@ -230,6 +230,30 @@
       return true;
     };
 
+    // 0) Oda hedefi: oda bazlı indirimse ilgili Juniper odasını bul. Eşleşmezse HİÇBİR
+    //    şey girmeden pencereyi kapat ve atla (yanlış odaya/tüm odalara girmek yerine).
+    let roomBox = null;
+    if (room && String(room).trim()) {
+      const rtok = (s) => String(s).toUpperCase().split(/[^A-Z0-9ÇĞİÖŞÜ]+/).filter((t) => t && ['ROOM', 'ROOMS', 'THE', 'AND', 'WITH', 'ODA', 'TIPI', 'TYPE'].indexOf(t) < 0);
+      const rjac = (a, b) => { const A = new Set(a), B = new Set(b); let i = 0; A.forEach((t) => { if (B.has(t)) i++; }); const u = new Set([...A, ...B]).size; return u ? i / u : 0; };
+      const labelOf = (e) => {
+        let t = '';
+        const lf = doc.querySelector('label[for="' + e.id + '"]'); if (lf) t = lf.textContent;
+        if (!t) { const c = wcmp(e.id); if (c && c.boxLabel) t = c.boxLabel; }
+        if (!t && e.parentElement) t = e.parentElement.textContent;
+        return (t || '').replace(/\s+/g, ' ').trim();
+      };
+      const want = rtok(room);
+      const boxes = Array.prototype.slice.call(doc.querySelectorAll('input[id^="hab_"]')).filter((e) => e.id !== 'hab_0');
+      let bestS = 0, bestLab = '';
+      boxes.forEach((e) => { const lab = labelOf(e); const s = rjac(want, rtok(lab)); if (s > bestS) { bestS = s; roomBox = e; bestLab = lab; } });
+      if (!roomBox || bestS < 0.34) {
+        const close = doc.getElementById('btnCerrar-btnEl'); if (close) close.click();
+        return { opened, roomSkip: true, warn: ['Oda "' + room + '" Juniper oda listesinde eşleşmedi; atlandı.'] };
+      }
+      warn.push('Oda "' + room + '" → "' + bestLab + '" seçildi.');
+    }
+
     // 1) Konaklama tarihi (Ranges) — kısıttaki multiFechas1 ile birebir aynı.
     const a = parseDmy(accomIni), b = parseDmy(accomFin);
     if (!a || !b) throw new Error('İndirimin konaklama tarihi okunamadı (' + accomIni + ' – ' + accomFin + ').');
@@ -241,10 +265,17 @@
 
     // 2) Haftanın tüm günleri
     for (let i = 0; i < 7; i++) { const cb = doc.getElementById('diaSem' + i); if (cb && !cb.checked) cb.checked = true; }
-    // 3) Tüm odalar
-    const all = doc.getElementById('hab_0');
-    if (all && !all.checked) all.click();
-    if (all && !all.checked) all.checked = true;
+    // 3) Odalar: oda bazlıysa yalnız o oda; değilse tümü (hab_0).
+    if (roomBox) {
+      const all = doc.getElementById('hab_0');
+      if (all && all.checked) all.click();
+      if (!roomBox.checked) roomBox.click();
+      if (!roomBox.checked) roomBox.checked = true;
+    } else {
+      const all = doc.getElementById('hab_0');
+      if (all && !all.checked) all.click();
+      if (all && !all.checked) all.checked = true;
+    }
 
     // 4) Type of offer = Early booking (Ext combo; görünen metne göre seçip 'select' tetikle)
     const combo = wcmp('comboOfertas');

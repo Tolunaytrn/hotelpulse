@@ -622,6 +622,69 @@
     return out;
   };
 
+  // Bedbank "aksiyon" indirim maili: çok otelli, her satır bir erken rezervasyon aksiyonu.
+  // Sütunlar: Otel | Bölge | Aksiyon No | Tür | Satış Baş–Bitiş | Konaklama Baş–Bitiş | EB İndirim% | Oda Tipi ...
+  // Dönüş: [{ hotel, region, actionNo, accomStart, accomEnd, bookStart, bookEnd, pct, roomType }]
+  JQR.parseBedbank = function (rows) {
+    const norm = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+    // Başlık satırı: otel + konaklama + indirim kelimelerinin hepsi geçen satır.
+    let hdr = -1;
+    for (let r = 0; r < rows.length; r++) {
+      const j = (rows[r] || []).map(norm).join(' | ');
+      if (/\botel\b/.test(j) && /konaklama/.test(j) && /indirim/.test(j)) { hdr = r; break; }
+    }
+    if (hdr < 0) return [];
+    const hc = (rows[hdr] || []).map(norm);
+    const col = (re) => hc.findIndex((c) => re.test(c));
+    const otelCol = col(/\botel\b/);
+    const regionCol = col(/b(o|ö)?lge/);
+    const actionCol = col(/aksiyon ?no/);
+    const bookStartCol = col(/(satis|talep).*bas/);
+    const bookEndCol = col(/(satis|talep).*bit/);
+    const accomStartCol = col(/konaklama.*bas/);
+    const accomEndCol = col(/konaklama.*bit/);
+    const pctCol = col(/indirim/);
+    let roomCol = col(/oda ?tip/);
+    if (roomCol < 0) roomCol = col(/oda ?ad/);
+    if (otelCol < 0 || accomStartCol < 0 || accomEndCol < 0 || pctCol < 0) return [];
+
+    const oneDate = (v) => {
+      if (isDateSerial(v)) return serialToParts(v);
+      if (typeof v === 'string') { const d = toDateParts(v); if (d) return d; }
+      return null;
+    };
+    const toPct = (v) => {
+      const n = typeof v === 'number' ? v : toNumber(v);
+      if (n == null || n <= 0) return null;
+      return n < 1 ? Math.round(n * 1000) / 10 : Math.round(n * 100) / 100;
+    };
+
+    const out = [];
+    for (let r = hdr + 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const hotel = String(row[otelCol] == null ? '' : row[otelCol]).trim();
+      if (!hotel) continue;
+      // Dipnot/toplam satırı: Otel hücresi sayı (ör. "73") → atla.
+      if (typeof row[otelCol] === 'number' || /^\d+(\.\d+)?$/.test(hotel)) continue;
+      const pct = toPct(row[pctCol]);
+      if (pct == null) continue;
+      const accomStart = oneDate(row[accomStartCol]);
+      const accomEnd = oneDate(row[accomEndCol]);
+      if (!accomStart || !accomEnd) continue;
+      out.push({
+        hotel,
+        region: regionCol >= 0 ? String(row[regionCol] == null ? '' : row[regionCol]).trim() : '',
+        actionNo: actionCol >= 0 && row[actionCol] != null ? String(row[actionCol]).replace(/\.0$/, '').trim() : '',
+        accomStart, accomEnd,
+        bookStart: bookStartCol >= 0 ? oneDate(row[bookStartCol]) : null,
+        bookEnd: bookEndCol >= 0 ? oneDate(row[bookEndCol]) : null,
+        pct,
+        roomType: roomCol >= 0 ? String(row[roomCol] == null ? '' : row[roomCol]).replace(/\s+/g, ' ').trim() : '',
+      });
+    }
+    return out;
+  };
+
   // "Release", "Release days" → release; "Minimum Stay", "Min. Stay" → minStay; "Max. Stay" → maxStay.
   // "max: 3 Adult" gibi doluluk notları eşleşmez.
   function restrKind(label) {
