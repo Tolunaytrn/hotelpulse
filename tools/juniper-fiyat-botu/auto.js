@@ -750,6 +750,10 @@
     .det[open]>summary{margin-bottom:2px}
     .btn.sm{padding:2px 8px;font-size:11px}
     .credit{text-align:right;font-size:10px;color:#5b6475;border-top:1px solid #e3e7ee;padding-top:6px}
+    .sec{background:#f4f6fa;border-radius:5px}
+    .sec-h{cursor:pointer;user-select:none;font-weight:600;color:#15428B;padding:6px 8px}
+    .sec-b{padding:0 8px 8px}
+    .sec-n{color:#5b6475;font-weight:400;font-size:11px}
   `;
   function el(tag, attrs, ...kids) {
     const e = document.createElement(tag);
@@ -766,6 +770,24 @@
       el('input', { type: 'checkbox', checked: state.aopt[key], disabled: running,
         on: { change: (e) => { state.aopt[key] = e.target.checked; save(['aopt']); render(); } } }),
       text);
+  }
+  // Katlanır bölüm: başlığa tıklanınca açılır/kapanır (durum state.aui.sec'te saklanır).
+  // Varsayılan KAPALI → panel sade kalır. note: başlık yanında küçük gri bilgi (ör. "5/8").
+  function section(key, title, note, buildBody) {
+    const open = !!(state.aui.sec && state.aui.sec[key]);
+    const wrap = el('div', { class: 'sec' });
+    wrap.append(el('div', { class: 'sec-h', on: { click: () => {
+      state.aui.sec = state.aui.sec || {};
+      state.aui.sec[key] = !open;
+      save(['aui']); render();
+    } } }, (open ? '▾ ' : '▸ ') + title, note ? el('span', { class: 'sec-n' }, '  ' + note) : null));
+    if (open) {
+      const b = el('div', { class: 'sec-b' });
+      const body = buildBody();
+      (Array.isArray(body) ? body : [body]).forEach((x) => { if (x) b.append(x); });
+      wrap.append(b);
+    }
+    return wrap;
   }
 
   async function doRegister(label) {
@@ -881,68 +903,59 @@
     // Seçim kutuları (dönem/oda/indirim) yalnız bot DURURKEN gösterilir. Çalışırken
     // gizlenir ki panel kısalsın; "Durdur" ve ilerleme/log her zaman görünür kalsın.
     if (!running) {
-    // Dönem seçimi: sadece işaretli dönemler girilir (varsayılan: hepsi)
+    // Dönem seçimi (katlanır). Varsayılan hepsi seçili; sadece işaretliler girilir.
     const selS = selSet();
-    const perBox = el('div', { class: 'persel' });
-    perBox.append(el('div', { class: 'row' },
-      el('label', null, 'Dönemler:'),
-      el('span', { class: 'muted' }, selS.size + '/' + sh.periods.length + ' seçili — sadece işaretliler girilir'),
-      el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setSel(sh.periods.map((_, i) => i)) } }, 'Tümü'),
-      el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setSel([]) } }, 'Hiçbiri')));
-    const perList = el('div', { class: 'perlist' });
-    sh.periods.forEach((p, i) => {
-      const eff = JQR.effRange(p.start, p.end, y);
-      const past = !eff;
-      const lab = 'D' + (i + 1) + ': ' + JQR.formatDate(p.start, y).slice(0, 5) + '–' + JQR.formatDate(p.end, y).slice(0, 5) +
-        (past ? ' (geçmiş — atlanır)' : (eff.clamped ? ' (bugünden)' : ''));
-      perList.append(el('label', { class: 'perrow' + (past ? ' past' : '') },
-        el('input', { type: 'checkbox', checked: selS.has(i), disabled: running || past,
-          on: { change: (e) => togglePeriod(i, e.target.checked) } }),
-        el('span', null, lab)));
-    });
-    perBox.append(perList);
-    bd.append(perBox);
-
-    // Oda seçimi: sadece işaretli odalar (Excel blokları) girilir; varsayılan hepsi.
-    // Kontratta yalnızca bir oda değiştiyse, sadece onu seçip diğerlerine dokunmadan girebilirsiniz.
-    const rselS = rselSet();
-    const roomBox = el('div', { class: 'persel' });
-    roomBox.append(el('div', { class: 'row' },
-      el('label', null, 'Odalar:'),
-      el('span', { class: 'muted' }, rselS.size + '/' + sh.blocks.length + ' seçili — sadece işaretliler girilir'),
-      el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setRsel(sh.blocks.map((_, i) => i)) } }, 'Tümü'),
-      el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setRsel([]) } }, 'Hiçbiri')));
-    const roomList = el('div', { class: 'perlist' });
-    sh.blocks.forEach((b, i) => {
-      roomList.append(el('label', { class: 'perrow' },
-        el('input', { type: 'checkbox', checked: rselS.has(i), disabled: running,
-          on: { change: (e) => toggleRoom(i, e.target.checked) } }),
-        el('span', null, b.name || ('Oda ' + (i + 1)))));
-    });
-    roomBox.append(roomList);
-    roomBox.append(el('div', { class: 'muted', style: 'margin-top:3px' }, 'İsimler kontrattaki (Excel) oda adları; bot bunları Juniper odalarıyla eşleştirir. İşaretsiz odalara dokunulmaz.'));
-    bd.append(roomBox);
-
-    // İndirim seçimi: Excel'de Early Booking tablosu varsa listelenir (varsayılan hepsi seçili).
-    if (offerList().length) {
-      const oS = oselSet();
-      const offBox = el('div', { class: 'persel' });
-      offBox.append(el('div', { class: 'row' },
-        el('label', null, 'İndirimler:'),
-        el('span', { class: 'muted' }, oS.size + '/' + offerList().length + ' seçili'),
-        el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setOsel(offerList().map((_, i) => i)) } }, 'Tümü'),
-        el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setOsel([]) } }, 'Hiçbiri')));
-      const offL = el('div', { class: 'perlist' });
-      offerList().forEach((ofr, i) => {
-        const sd = (p) => (p ? JQR.formatDate(p, y).slice(0, 5) : '?');
-        const lab = '%' + ofr.pct + '  kon. ' + sd(ofr.accomStart) + '–' + sd(ofr.accomEnd) + ' · satış ' + sd(ofr.bookStart) + '–' + sd(ofr.bookEnd);
-        offL.append(el('label', { class: 'perrow' },
-          el('input', { type: 'checkbox', checked: oS.has(i), disabled: running, on: { change: (e) => toggleOffer(i, e.target.checked) } }),
+    bd.append(section('per', 'Dönemler', selS.size + '/' + sh.periods.length, () => {
+      const head = el('div', { class: 'row' },
+        el('button', { class: 'btn sec sm', on: { click: () => setSel(sh.periods.map((_, i) => i)) } }, 'Tümü'),
+        el('button', { class: 'btn sec sm', on: { click: () => setSel([]) } }, 'Hiçbiri'));
+      const perList = el('div', { class: 'perlist' });
+      sh.periods.forEach((p, i) => {
+        const eff = JQR.effRange(p.start, p.end, y);
+        const past = !eff;
+        const lab = 'D' + (i + 1) + ': ' + JQR.formatDate(p.start, y).slice(0, 5) + '–' + JQR.formatDate(p.end, y).slice(0, 5) +
+          (past ? ' (geçmiş)' : (eff.clamped ? ' (bugünden)' : ''));
+        perList.append(el('label', { class: 'perrow' + (past ? ' past' : '') },
+          el('input', { type: 'checkbox', checked: selS.has(i), disabled: past,
+            on: { change: (e) => togglePeriod(i, e.target.checked) } }),
           el('span', null, lab)));
       });
-      offBox.append(offL);
-      offBox.append(el('div', { class: 'muted', style: 'margin-top:3px' }, 'Early Booking indirimleri — Type=Early booking, oda=All, kişi başı; isim ve % = oran. "Yapılacaklar"da 4. maddeyi açın. Satış tarihi "?" ise o teklifte Booking date boş bırakılır (kontrol edin).'));
-      bd.append(offBox);
+      return [head, perList];
+    }));
+
+    // Oda seçimi (katlanır). İşaretsiz odalara dokunulmaz.
+    const rselS = rselSet();
+    bd.append(section('room', 'Odalar', rselS.size + '/' + sh.blocks.length, () => {
+      const head = el('div', { class: 'row' },
+        el('button', { class: 'btn sec sm', on: { click: () => setRsel(sh.blocks.map((_, i) => i)) } }, 'Tümü'),
+        el('button', { class: 'btn sec sm', on: { click: () => setRsel([]) } }, 'Hiçbiri'));
+      const roomList = el('div', { class: 'perlist' });
+      sh.blocks.forEach((b, i) => {
+        roomList.append(el('label', { class: 'perrow' },
+          el('input', { type: 'checkbox', checked: rselS.has(i),
+            on: { change: (e) => toggleRoom(i, e.target.checked) } }),
+          el('span', null, b.name || ('Oda ' + (i + 1)))));
+      });
+      return [head, roomList, el('div', { class: 'muted' }, 'Excel oda adları; bot Juniper ile eşleştirir.')];
+    }));
+
+    // İndirim seçimi (katlanır) — Excel'de Early Booking tablosu varsa.
+    if (offerList().length) {
+      const oS = oselSet();
+      bd.append(section('off', 'İndirimler', oS.size + '/' + offerList().length, () => {
+        const head = el('div', { class: 'row' },
+          el('button', { class: 'btn sec sm', on: { click: () => setOsel(offerList().map((_, i) => i)) } }, 'Tümü'),
+          el('button', { class: 'btn sec sm', on: { click: () => setOsel([]) } }, 'Hiçbiri'));
+        const offL = el('div', { class: 'perlist' });
+        offerList().forEach((ofr, i) => {
+          const sd = (p) => (p ? JQR.formatDate(p, y).slice(0, 5) : '?');
+          const lab = '%' + ofr.pct + '  kon. ' + sd(ofr.accomStart) + '–' + sd(ofr.accomEnd) + ' · satış ' + sd(ofr.bookStart) + '–' + sd(ofr.bookEnd);
+          offL.append(el('label', { class: 'perrow' },
+            el('input', { type: 'checkbox', checked: oS.has(i), on: { change: (e) => toggleOffer(i, e.target.checked) } }),
+            el('span', null, lab)));
+        });
+        return [head, offL, el('div', { class: 'muted' }, 'Girmek için "Yapılacaklar"da İndirimler\'i açın.')];
+      }));
     }
     } // if (!running) — seçim kutuları
 
@@ -968,20 +981,29 @@
       bd.append(defRow, el('div', { class: 'muted' }, 'Gece/gün sayısını yazın; tüm Excel dönemlerine (' + JQR.formatDate(p0.start, y).slice(0, 5) + '–' + JQR.formatDate(pN.end, y).slice(0, 5) + ') girilir. Boş = girilmez.'));
     }
 
-    bd.append(el('div', null,
-      el('label', null, 'Yapılacaklar (bu sırayla):'),
-      opt('prices', '1) Fiyatlar — her dönem: Quick Rates → doldur → Save changes'),
-      opt('minStay', '2) Min Stay'),
-      grp('maxStay').length ? opt('maxStay', '   Max Stay') : null,
-      opt('release', '3) Release'),
-      offerList().length ? opt('offers', '4) İndirimler (Early Booking) — her biri: Offers penceresi → doldur → Add and close') : null,
-      opt('autoConfirm', '5) Confirm\'e BOT bassın (kapalı önerilir — sen basarsın, sayfa yenilenmez)'),
-      state.aopt.autoConfirm ? el('div', { class: 'row' },
-        el('span', null, '   Her'),
-        el('input', { type: 'text', size: 2, value: String(state.aopt.every), disabled: running,
-          on: { change: (e) => { const n = parseInt(e.target.value, 10); state.aopt.every = n > 0 ? n : 0; save(['aopt']); render(); } } }),
-        el('span', null, 'işlemde bir Confirm (0 = sadece en sonda)')) : el('div', { class: 'muted' }, '   Confirm kapalı: bot tüm fiyatları girer, sonunda sen "Confirm"e basarsın.'),
-      opt('check', 'İlk dönemi kaydetmeden önce durup kontrol ettir (isteğe bağlı)')));
+    if (!running) {
+      const on = [];
+      if (state.aopt.prices) on.push('Fiyat');
+      if (state.aopt.minStay) on.push('Min');
+      if (grp('maxStay').length && state.aopt.maxStay) on.push('Max');
+      if (state.aopt.release) on.push('Release');
+      if (offerList().length && state.aopt.offers) on.push('İndirim');
+      if (state.aopt.autoConfirm) on.push('Confirm');
+      bd.append(section('todo', 'Yapılacaklar', on.join(', ') || 'seç', () => [
+        opt('prices', '1) Fiyatlar'),
+        opt('minStay', '2) Min Stay'),
+        grp('maxStay').length ? opt('maxStay', '   Max Stay') : null,
+        opt('release', '3) Release'),
+        offerList().length ? opt('offers', '4) İndirimler (Early Booking)') : null,
+        opt('autoConfirm', '5) Confirm\'e BOT bassın (kapalı önerilir)'),
+        state.aopt.autoConfirm ? el('div', { class: 'row' },
+          el('span', null, '   Her'),
+          el('input', { type: 'text', size: 2, value: String(state.aopt.every),
+            on: { change: (e) => { const n = parseInt(e.target.value, 10); state.aopt.every = n > 0 ? n : 0; save(['aopt']); render(); } } }),
+          el('span', null, 'işlemde bir Confirm (0 = sonda)')) : el('div', { class: 'muted' }, '   Confirm kapalı: sonunda sen basarsın.'),
+        opt('check', 'İlk dönemde durup kontrol ettir'),
+      ]));
+    }
 
     renderRunControls(bd, keepScroll);
   }
@@ -1058,32 +1080,30 @@
     const nRoom = list.filter((a) => a.roomType).length;
     if (!running) {
       const oS = oselSet();
-      const offBox = el('div', { class: 'persel' });
-      offBox.append(el('div', { class: 'row' },
-        el('label', null, 'İndirimler:'),
-        el('span', { class: 'muted' }, oS.size + '/' + list.length + ' seçili'),
-        el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setOsel(list.map((_, i) => i)) } }, 'Tümü'),
-        el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setOsel([]) } }, 'Hiçbiri')));
-      const offL = el('div', { class: 'perlist' });
-      list.forEach((ofr, i) => {
-        const sd = (p) => (p ? JQR.formatDate(p, '').slice(0, 5) : '?');
-        const lab = '%' + ofr.pct + (ofr.roomType ? ' [' + ofr.roomType + ']' : '') +
-          '  kon. ' + sd(ofr.accomStart) + '–' + sd(ofr.accomEnd) + ' · satış ' + sd(ofr.bookStart) + '–' + sd(ofr.bookEnd);
-        offL.append(el('label', { class: 'perrow' },
-          el('input', { type: 'checkbox', checked: oS.has(i), disabled: running, on: { change: (e) => toggleOffer(i, e.target.checked) } }),
-          el('span', null, lab)));
-      });
-      offBox.append(offL);
-      offBox.append(el('div', { class: 'muted', style: 'margin-top:3px' },
-        'Her biri: Offers penceresi → Early booking, kişi başı, isim/% = oran → Add and close.' +
-        (nRoom ? ' ' + nRoom + ' tanesi oda bazlı; bot ilgili Juniper odasını eşleştirir, eşleşmezse o indirimi atlar (elle girin).' : ' Oda = All.')));
-      bd.append(offBox);
-    }
+      bd.append(section('off', 'İndirimler', oS.size + '/' + list.length + (nRoom ? ' · ' + nRoom + ' oda bazlı' : ''), () => {
+        const head = el('div', { class: 'row' },
+          el('button', { class: 'btn sec sm', on: { click: () => setOsel(list.map((_, i) => i)) } }, 'Tümü'),
+          el('button', { class: 'btn sec sm', on: { click: () => setOsel([]) } }, 'Hiçbiri'));
+        const offL = el('div', { class: 'perlist' });
+        list.forEach((ofr, i) => {
+          const sd = (p) => (p ? JQR.formatDate(p, '').slice(0, 5) : '?');
+          const lab = '%' + ofr.pct + (ofr.roomType ? ' [' + ofr.roomType + ']' : '') +
+            '  kon. ' + sd(ofr.accomStart) + '–' + sd(ofr.accomEnd) + ' · satış ' + sd(ofr.bookStart) + '–' + sd(ofr.bookEnd);
+          offL.append(el('label', { class: 'perrow' },
+            el('input', { type: 'checkbox', checked: oS.has(i), on: { change: (e) => toggleOffer(i, e.target.checked) } }),
+            el('span', null, lab)));
+        });
+        const note = nRoom
+          ? 'Oda bazlı olanlarda bot odayı eşleştirir; eşleşmezse atlar (elle girin).'
+          : 'Oda = All, kişi başı; isim/% = oran.';
+        return [head, offL, el('div', { class: 'muted' }, note)];
+      }));
 
-    bd.append(el('div', null,
-      el('label', null, 'Yapılacaklar:'),
-      el('div', { class: 'muted' }, 'İndirimler (Early Booking) girilir.'),
-      opt('autoConfirm', 'Confirm\'e BOT bassın (kapalı önerilir — sen basarsın)')));
+      bd.append(section('todo', 'Yapılacaklar', state.aopt.autoConfirm ? 'İndirim, Confirm' : 'İndirim', () => [
+        el('div', { class: 'muted' }, 'İndirimler (Early Booking) girilir.'),
+        opt('autoConfirm', 'Confirm\'e BOT bassın (kapalı önerilir)'),
+      ]));
+    }
 
     renderRunControls(bd, keepScroll);
   }
