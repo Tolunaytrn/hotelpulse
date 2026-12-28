@@ -335,24 +335,39 @@
 
     const build = (cand) => {
       const hdr = cand.hdr, dateCols = cand.dateCols, singleCell = cand.singleCell;
-      const periods = dateCols.map((c) => {
-        if (singleCell) { const dr = dateRange(String(rows[hdr][c])); return { col: c, start: dr.a, end: dr.b }; }
-        return { col: c, start: serialToParts(rows[hdr][c]), end: serialToParts(rows[hdr + 1][c]) };
+      // Tek hücre aralık biçiminde (metin tarih) bazı dönemlerin 2. tarih aralığı hemen
+      // alttaki satırda olabilir (aynı fiyat, kopuk tarih — ör. nisan dönemi ekimde de
+      // geçerli). Varsa o dönemi AYRI dönem olarak açarız; fiyat aynı sütundan tekrar okunur.
+      const row2 = rows[hdr + 1] || [];
+      const has2 = singleCell && dateCols.some((c) => dateRange(String(row2[c] == null ? '' : row2[c])));
+      const periods = [];
+      dateCols.forEach((c) => {
+        if (singleCell) {
+          const dr = dateRange(String(rows[hdr][c]));
+          periods.push({ col: c, start: dr.a, end: dr.b });
+          if (has2) { const dr2 = dateRange(String(row2[c] == null ? '' : row2[c])); if (dr2) periods.push({ col: c, start: dr2.a, end: dr2.b }); }
+        } else {
+          periods.push({ col: c, start: serialToParts(rows[hdr][c]), end: serialToParts(rows[hdr + 1][c]) });
+        }
       });
       const firstCol = Math.min(...dateCols);
-      const dataStart = singleCell ? hdr + 1 : hdr + 2;
+      const dataStart = singleCell ? (has2 ? hdr + 2 : hdr + 1) : hdr + 2;
       // Etiket sütunu: NORMALDE 0. sütun (1.9.4 davranışı). Yalnızca 0. sütun veri
       // bölgesinde tamamen boşsa (DRAGUT gibi) metin içeren İLK sonraki sütuna geç.
       // Böylece "en çok metinli sütun" seçimi pansiyon/not sütununu etiket sanıp
       // odaları aynılaştırmaz.
-      let labelCol = 0;
+      // Etiket sütunu: NORMALDE 0. sütun. Ama 0. sütun veri bölgesinde en çok metni
+      // taşımıyorsa (ör. NORM: 0=oda sayısı/rakam + tek "ODA SAYISI" başlığı, 1=oda adı +
+      // doluluk) EN ÇOK metin içeren sütuna geçeriz. Tek bir başlık hücresi 0. sütunu
+      // yanlışça seçtirmesin; eşitlikte en soldaki (0'a en yakın) sütun kalır.
+      let labelCol = 0, bestN = -1;
       for (let c = 0; c < Math.max(firstCol, 1); c++) {
         let n = 0;
         for (let r = dataStart; r < rows.length; r++) {
           const v = (rows[r] || [])[c];
           if (typeof v === 'string' && v.trim() && !dateRange(v)) n++;
         }
-        if (n > 0) { labelCol = c; break; }
+        if (n > bestN) { bestN = n; labelCol = c; }
       }
       let mealPlan = String((rows[hdr] || [])[labelCol] || '').trim();
 
@@ -363,7 +378,7 @@
         const row = rows[r] || [];
         const label = String(row[labelCol] == null ? '' : row[labelCol]).replace(/\s+/g, ' ').trim();
         if (!label) continue;
-        if (/a[cç][iı]klama|^remarks?\b|^notes?\b|^general ?notes?|^early ?booking|^allot?ment\b|kontenjan/i.test(label)) break;
+        if (/a[cç][iı]klama|^remarks?\b|^notes?\b|^general ?notes?|^early ?booking|erken ?rezerv|promosyon|promotion|^allot?ment\b|kontenjan/i.test(label)) break;
         const num = (c) => (typeof row[c] === 'number' ? Math.round(row[c] * 100) / 100 : null);
         const vals = periods.map((p) => num(p.col));
         const hasNums = vals.some((v) => v !== null);
