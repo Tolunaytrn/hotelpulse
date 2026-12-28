@@ -10,7 +10,7 @@
 // X = çocuğun yaş aralığı (A, B, ...), Juniper'in kontrat yaş aralıklarına göre bulunur.
 (function () {
   const JQR = (window.JQR = window.JQR || {});
-  JQR.PARSER_VERSION = 3;
+  JQR.PARSER_VERSION = 4;
 
   // ---------- Excel tablosu ----------
   const isDateSerial = (v) => typeof v === 'number' && v > 30000 && v < 80000;
@@ -279,17 +279,19 @@
 
   // Sayfa biçimini otomatik tanır: tablo biçimi ya da sütunlarda dönem olan kontrat biçimi.
   JQR.parseSheet = function (rows) {
+    let res = null;
     const t = JQR.parseTableSheet(rows);
-    if (t && t.blocks.length) return t;
+    if (t && t.blocks.length) res = t;
     // Izgara biçimi (atlamalı sütun + çoklu tarih aralığı). Yalnızca kendi düzenini
     // güvenle tanırsa blok döner; aksi halde null → rate biçimi denenir.
-    const g = JQR.parseGridSheet(rows);
-    if (g && g.blocks.length) return g;
-    try {
-      return JQR.parseRateSheet(rows);
-    } catch (e) {
-      throw new Error(e.message + '\n' + tableDiag(rows));
+    if (!res) { const g = JQR.parseGridSheet(rows); if (g && g.blocks.length) res = g; }
+    if (!res) {
+      try { res = JQR.parseRateSheet(rows); }
+      catch (e) { throw new Error(e.message + '\n' + tableDiag(rows)); }
     }
+    // Erken Rezervasyon indirimleri (varsa) her biçimde ayrıca okunur.
+    try { res.offers = JQR.parseOffers(rows); } catch (e) { res.offers = []; }
+    return res;
   };
   // Okunamayan sayfa için ipucu: ilk satırlar ve tanınan başlık sütunları
   function tableDiag(rows) {
@@ -561,6 +563,63 @@
     if (!good.length) return null;
     good.forEach((b) => { b.hasSingle = b.rows.some((x) => x.a === 1 && x.k === 0); });
     return { version: JQR.PARSER_VERSION, mealPlan: '', periods, blocks: good, restr, format: 'grid' };
+  };
+
+  // ---------- Early Booking (Erken Rezervasyon) indirim tablosu ----------
+  // Fiyat tablosunun altındaki "SPECIAL PROMOTIONS / Early Booking" bölümünü okur.
+  // Dönüş: [{ accomStart, accomEnd, bookStart, bookEnd, pct }]  (tarihler {d,m,y}; pct = yüzde).
+  // İki düzeni tanır:
+  //   - Seri çift:  Booking/Sale(baş,bit) | Accom.(baş,bit) | EBD(0.25)   (Perre / Incekum)
+  //   - Metin/tek:  Rezervasyon Dönemi(tek tarih) | Konaklama Tarihi("gg.aa.yy - gg.aa.yy") | İndirim
+  JQR.parseOffers = function (rows) {
+    // Türkçe "İ"/"ı" küçük harfte birleşik nokta bırakabilir (i̇ndirim); aksanları ayıklarız.
+    const norm = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+    // 1) Başlık satırı: indirim + konaklama + booking/satış kelimelerinin üçü de geçen satır.
+    let hdr = -1;
+    for (let r = 0; r < rows.length; r++) {
+      const j = (rows[r] || []).map(norm).join(' ');
+      if (/(ebd|indirim|discount)/.test(j) && /(accom|konaklama)/.test(j) && /(booking|sale|rezervasyon|sat[iı][sş])/.test(j)) { hdr = r; break; }
+    }
+    if (hdr < 0) return [];
+    const hc = (rows[hdr] || []).map(norm);
+    const col = (re) => hc.findIndex((c) => re.test(c));
+    const ebdCol = col(/(ebd|indirim|discount)/);
+    const accomCol = col(/(accom|konaklama)/);
+    const bookCol = col(/(booking|sale|rezervasyon|sat[iı][sş])/);
+    if (ebdCol < 0 || accomCol < 0 || bookCol < 0) return [];
+
+    // Bir sütundan tarih aralığı çıkar: seri çift (c, c+1) / tek hücre metin aralığı /
+    // tek tarih (yalnız bitiş-deadline → start:null).
+    const pair = (row, c) => {
+      const v = row[c], v2 = row[c + 1];
+      if (isDateSerial(v) && isDateSerial(v2)) return { start: serialToParts(v), end: serialToParts(v2) };
+      if (typeof v === 'string') { const dr = dateRange(v); if (dr) return { start: dr.a, end: dr.b }; }
+      if (isDateSerial(v)) return { start: null, end: serialToParts(v) };
+      const d1 = toDateParts(v); if (d1) return { start: null, end: d1 };
+      return null;
+    };
+    const toPct = (v) => {
+      const n = typeof v === 'number' ? v : toNumber(v);
+      if (n == null || n <= 0) return null;
+      return n < 1 ? Math.round(n * 1000) / 10 : Math.round(n * 100) / 100; // 0.25→25 ; 25→25
+    };
+
+    const out = [];
+    for (let r = hdr + 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const first = norm(row[0]);
+      if (/^(kickback|note|notlar|a[cç][iı]klama|\*\*\*|contract date|bay sat)/.test(first)) break;
+      const pct = toPct(row[ebdCol]);
+      if (pct == null) continue; // veri satırı değil (başlık/boş/not)
+      const acc = pair(row, accomCol);
+      if (!acc || !acc.end) continue;
+      const bk = pair(row, bookCol);
+      out.push({
+        accomStart: acc.start || acc.end, accomEnd: acc.end,
+        bookStart: bk ? bk.start : null, bookEnd: bk ? bk.end : null, pct,
+      });
+    }
+    return out;
   };
 
   // "Release", "Release days" → release; "Minimum Stay", "Min. Stay" → minStay; "Max. Stay" → maxStay.

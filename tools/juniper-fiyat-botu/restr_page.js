@@ -180,6 +180,113 @@
     };
   }
 
+  // ---------- Offers (Early Booking indirimleri) ----------
+  // Indirim penceresi, kısıt gibi açılır bir iframe'dir (kapalıyken yoktur). Kendine özgü
+  // alanlarından (comboOfertas + campoDescuentoEar + btnCrearCerrar) tanınır.
+  function offerFrame() {
+    const frames = Array.from(document.querySelectorAll('iframe')).filter(visible);
+    for (const f of frames) {
+      try {
+        const w = f.contentWindow;
+        const d = w && w.document;
+        if (d && d.getElementById('campoDescuentoEar') && d.getElementById('comboOfertas-inputEl') && d.getElementById('btnCrearCerrar-btnEl')) return w;
+      } catch (e) { /* farklı kaynak */ }
+    }
+    return null;
+  }
+
+  async function offer({ accomIni, accomFin, bookIni, bookFin, pct, name, open }) {
+    let w = offerFrame();
+    let opened = null;
+    if (!w) {
+      opened = clickCell('of', [parseDmy(open), parseDmy(accomIni)]);
+      if (!opened) throw new Error(notFound('Offers', [parseDmy(open), parseDmy(accomIni)]));
+      w = await waitFor(offerFrame, 45000);
+      if (!w) throw new Error('Offers penceresi ' + opened + ' hücresine tıklanınca açılmadı. Allotment olan bir güne kendiniz tıklayıp tekrar deneyin.');
+      await sleep(500);
+    }
+    const doc = w.document;
+    const warn = [];
+    const wcmp = (id) => (w.Ext && w.Ext.getCmp ? w.Ext.getCmp(id) : null);
+    const wfire = (el) => ['input', 'change', 'blur'].forEach((t) => el.dispatchEvent(new Event(t, { bubbles: true })));
+    const wText = (id, val, asDate) => {
+      const c = wcmp(id); const el = doc.getElementById(id);
+      if (c && typeof c.setValue === 'function') c.setValue(asDate ? toDate(parseDmy(val)) : val);
+      else if (el) el.value = val; else return false;
+      if (el) wfire(el);
+      return true;
+    };
+    const wCheck = (id, on) => {
+      const c = wcmp(id); const el = doc.getElementById(id);
+      if (c && typeof c.setValue === 'function') c.setValue(on);
+      else if (el && el.checked !== on) el.click();
+      return !!(c || el);
+    };
+    const wRadio = (id) => {
+      const el = doc.getElementById(id);
+      if (!el) return false;
+      if (!el.checked) el.click();
+      if (!el.checked) { el.checked = true; ['click', 'change'].forEach((t) => el.dispatchEvent(new Event(t, { bubbles: true }))); }
+      return true;
+    };
+
+    // 1) Konaklama tarihi (Ranges) — kısıttaki multiFechas1 ile birebir aynı.
+    const a = parseDmy(accomIni), b = parseDmy(accomFin);
+    if (!a || !b) throw new Error('İndirimin konaklama tarihi okunamadı (' + accomIni + ' – ' + accomFin + ').');
+    if (typeof w[MF + 'borrarFechas'] === 'function') w[MF + 'borrarFechas']();
+    if (typeof w[MF + 'anyadirFechaExplicito'] === 'function') w[MF + 'anyadirFechaExplicito'](short(a), short(b));
+    else { const lf = doc.getElementById(MF + 'lFechas'); if (lf) lf.value = (lf.value || '') + '&' + short(a) + '-' + short(b); }
+    try { if (typeof w[MF + 'pintarFechas'] === 'function') w[MF + 'pintarFechas'](); } catch (e) { /* görünüm */ }
+    try { if (typeof w[MF + 'actualizarVisualizacionFechas'] === 'function') w[MF + 'actualizarVisualizacionFechas'](); } catch (e) { /* görünüm */ }
+
+    // 2) Haftanın tüm günleri
+    for (let i = 0; i < 7; i++) { const cb = doc.getElementById('diaSem' + i); if (cb && !cb.checked) cb.checked = true; }
+    // 3) Tüm odalar
+    const all = doc.getElementById('hab_0');
+    if (all && !all.checked) all.click();
+    if (all && !all.checked) all.checked = true;
+
+    // 4) Type of offer = Early booking (Ext combo; görünen metne göre seçip 'select' tetikle)
+    const combo = wcmp('comboOfertas');
+    if (combo && typeof combo.setValue === 'function') {
+      let rec = null;
+      try {
+        const store = combo.getStore && combo.getStore();
+        const df = combo.displayField || 'descripcion';
+        if (store && store.findBy) { const ix = store.findBy((r) => /early ?booking/i.test(String(r.get(df)))); if (ix >= 0) rec = store.getAt(ix); }
+      } catch (e) { /* yok */ }
+      if (rec) { combo.setValue(rec.get(combo.valueField || 'id')); try { combo.fireEvent('select', combo, [rec]); } catch (e) { /* yok */ } }
+      else { combo.setValue('Early booking'); warn.push('"Early booking" seçeneği listede bulunamadı; kontrol edin.'); }
+    } else {
+      const el = doc.getElementById('comboOfertas-inputEl'); if (el) { el.value = 'Early booking'; wfire(el); } else warn.push('Type of offer kutusu bulunamadı.');
+    }
+    await sleep(350); // Early booking alt-paneli görünsün
+
+    // 5) Active, isim
+    wCheck('chkActivoOfe', true);
+    wText('nombreen', name, false);
+    wText('nombrees', name, false);
+    // 6) Price per person
+    wRadio('earlyPasa');
+    // 7) İndirim = Percentage + oran
+    wRadio('ofeConEarDescPorc');
+    wText('campoDescuentoEar', String(pct), false);
+    // 8) Booking date (satış dönemi) — varsa
+    if (bookIni) wText('iniDate', bookIni, true);
+    if (bookFin) wText('resDate', bookFin, true);
+
+    const read = (id) => { const e = doc.getElementById(id); return e ? e.value : undefined; };
+    return {
+      opened, warn,
+      readback: {
+        name: read('nombreen'), type: read('comboOfertas-inputEl'),
+        disc: read('campoDescuentoEar'),
+        book: (read('iniDate-inputEl') || '') + '–' + (read('resDate-inputEl') || ''),
+        dates: (doc.getElementById(MF + 'lFechas') || {}).value,
+      },
+    };
+  }
+
   // ---------- Otomatik mod yardımcıları ----------
   function pendingCount() {
     return Array.isArray(window.registrosHistorial) ? window.registrosHistorial.length : -1;
@@ -230,6 +337,17 @@
         const m = msgInfo();
         throw new Error('Release eklenemedi' + (m ? ': ' + m.text : ' (pencere kapanmadı).'));
       }
+    } else if (kind === 'offer') {
+      const w = offerFrame();
+      if (!w) throw new Error('Offers penceresi açık değil.');
+      if (!clickBtn(w.document, '#btnCrearCerrar-btnEl') && !clickBtn(w.document, '#btnCrearCerrar button')) {
+        throw new Error('Offers penceresinde "Add and close" düğmesi bulunamadı.');
+      }
+      const closed = await waitFor(() => !offerFrame(), 30000);
+      if (!closed) {
+        const m = msgInfo(w);
+        throw new Error('İndirim eklenemedi' + (m ? ': ' + m.text : ' (pencere kapanmadı).'));
+      }
     } else {
       const w = restrFrame();
       if (!w) throw new Error('Restrictions penceresi açık değil.');
@@ -279,6 +397,7 @@
     let res;
     try {
       if (kind === 'release') res = { ok: true, ...(await release(args)) };
+      else if (kind === 'offer') res = { ok: true, ...(await offer(args)) };
       else if (kind === 'minStay' || kind === 'maxStay') res = { ok: true, ...(await restriction({ kind, ...args })) };
       else if (kind === 'commit') res = { ok: true, ...(await commit(args)) };
       else if (kind === 'confirm') res = { ok: true, ...(await confirmAll()) };

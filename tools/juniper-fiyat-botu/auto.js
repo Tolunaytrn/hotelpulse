@@ -16,7 +16,7 @@
     plan: null,
     settings: { year: '', dec: ',' },
     bounds: {},
-    aopt: { prices: true, minStay: true, maxStay: true, release: true, check: false, autoConfirm: false, every: 3, v: 2, sel: {}, rsel: {} },
+    aopt: { prices: true, minStay: true, maxStay: true, release: true, offers: false, check: false, autoConfirm: false, every: 3, v: 2, sel: {}, rsel: {}, osel: {} },
     arun: null, // { planKey, steps, idx, log:[], status }
     aui: { open: true },
   };
@@ -121,6 +121,24 @@
     if (on) s.add(i); else s.delete(i);
     setRsel(Array.from(s));
   }
+
+  // İndirim seçimi: state.aopt.osel[planKey] = seçili Early Booking indeksleri. Kayıt yoksa → hepsi.
+  function offerList() { const sh = sheet(); return (sh && sh.offers) ? sh.offers : []; }
+  function oselIdxArr() {
+    const ofs = offerList();
+    const stored = state.aopt.osel && state.aopt.osel[planKey()];
+    if (!stored) return ofs.map((_, i) => i);
+    return stored.filter((i) => i >= 0 && i < ofs.length);
+  }
+  function oselSet() { return new Set(oselIdxArr()); }
+  function setOsel(arr) {
+    const pk = planKey(); if (!pk) return;
+    state.aopt.osel = state.aopt.osel || {};
+    state.aopt.osel[pk] = Array.from(new Set(arr)).sort((a, b) => a - b);
+    state.arun = null;
+    save(['aopt', 'arun']); render();
+  }
+  function toggleOffer(i, on) { const s = oselSet(); if (on) s.add(i); else s.delete(i); setOsel(Array.from(s)); }
   // Seçili olmayan dönemleri çıkarılmış sheet kopyası (kısıt gruplaması için).
   function filteredSheet(sh, sel) {
     if (!sh || sel.size >= sh.periods.length) return sh;
@@ -168,6 +186,29 @@
         steps.push({ type: 'restr', kind: k, ini, fin, value: g.value, label: KIND_TITLE[k] + ' ' + g.value + ' gece: ' + ini + ' – ' + fin });
       });
     });
+    // Early Booking indirimleri (fiyat ve kısıtlardan sonra, Confirm'den önce).
+    if (o.offers && offerList().length) {
+      const osel = oselSet();
+      const t = JQR.todayParts();
+      const iso = (p) => p.y * 10000 + p.m * 100 + p.d;
+      const ti = iso(t);
+      const yOv = (p) => (y ? { d: p.d, m: p.m, y: parseInt(y, 10) } : p);
+      offerList().forEach((ofr, i) => {
+        if (!osel.has(i)) return;
+        const accS = yOv(ofr.accomStart), accE = yOv(ofr.accomEnd);
+        if (iso(accE) < ti) return; // konaklama tamamen geçmişte → anlamsız
+        const accomIni = JQR.formatDate(accS, '');
+        const accomFin = JQR.formatDate(accE, '');
+        const bookIni = ofr.bookStart ? JQR.formatDate(ofr.bookStart, '') : '';
+        const bookFin = ofr.bookEnd ? JQR.formatDate(ofr.bookEnd, '') : '';
+        const name = '%' + ofr.pct;
+        steps.push({
+          type: 'offer', pct: ofr.pct, name, accomIni, accomFin, bookIni, bookFin,
+          label: 'İndirim ' + name + ': konaklama ' + accomIni.slice(0, 5) + '–' + accomFin.slice(0, 5) +
+            ', satış ' + (bookIni ? bookIni.slice(0, 5) : '?') + '–' + (bookFin ? bookFin.slice(0, 5) : '?'),
+        });
+      });
+    }
     // Confirm yalnız "Bot Confirm'e bassın" açıkken eklenir. Kapalıyken bot
     // hiç Confirm'e basmaz → ana sayfa yenilenmez → iş tek seferde biter, kullanıcı
     // en sonda elle Confirm'e basar.
@@ -340,6 +381,28 @@
     if (!after) fail(KIND_TITLE[step.kind] + ' bekleyen işlemlere eklenmedi.');
   }
 
+  async function stepOffer(step) {
+    await closeMsg('Önceki mesaj');
+    const before = await pending();
+    const r = await callMain('offer', {
+      accomIni: step.accomIni, accomFin: step.accomFin,
+      bookIni: step.bookIni, bookFin: step.bookFin,
+      pct: step.pct, name: step.name, open: contractStart(),
+    }, 90000);
+    if (!r.ok) fail(r.error);
+    const rb = r.readback || {};
+    if (rb.disc != null && String(rb.disc).replace(/\s/g, '') !== String(step.pct)) {
+      fail('Pencerede görünen indirim oranı ' + rb.disc + ', beklenen ' + step.pct + '.');
+    }
+    if (r.warn && r.warn.length) log('  ' + r.warn.join(' '));
+    const c = await callMain('commit', { kind: 'offer' }, 45000);
+    if (!c.ok) fail(c.error);
+    await closeMsg('İndirim');
+    const after = await waitFor(async () => { const n = await pending(); return n > before ? n : null; }, 15000);
+    if (!after) fail('İndirim bekleyen işlemlere eklenmedi.');
+    step.note = step.name + (step.bookIni ? ' (satış ' + step.bookIni.slice(0, 5) + '–' + step.bookFin.slice(0, 5) + ')' : '') + ' eklendi';
+  }
+
   async function stepConfirm() {
     await closeMsg('Önceki mesaj');
     const r = await callMain('confirm', null, 250000);
@@ -488,6 +551,7 @@
         log('• ' + step.label);
         if (step.type === 'price') { await stepPrice(step, firstPrice); firstPrice = false; }
         else if (step.type === 'restr') await stepRestr(step);
+        else if (step.type === 'offer') await stepOffer(step);
         else if (step.type === 'confirm') await stepConfirm();
         log('  ✓ ' + (step.note || 'tamam'));
         run0.idx++;
@@ -728,6 +792,7 @@
     bd.append(el('div', { class: 'sum' },
       el('div', null, el('b', null, state.plan.fileName)),
       el('div', null, 'Fiyat: ' + sh.periods.length + ' dönem, ' + JQR.formatDate(p0.start, y) + ' – ' + JQR.formatDate(pN.end, y) + ', ' + sh.blocks.length + ' oda bloğu'),
+      offerList().length ? el('div', null, 'İndirim: ' + offerList().length + ' Early Booking kademesi') : null,
       el('details', { class: 'det' },
         el('summary', null, 'Detay (Min Stay / Release / kontrat)'),
         grp('minStay').length ? el('div', null, 'Min Stay: ' + fmtG('minStay') + (excelHas(sh, 'minStay') ? '' : ' (elle)')) : el('div', { class: 'muted' }, 'Min Stay: Excel\'de yok'),
@@ -777,6 +842,28 @@
     roomBox.append(el('div', { class: 'muted', style: 'margin-top:3px' }, 'İsimler kontrattaki (Excel) oda adları; bot bunları Juniper odalarıyla eşleştirir. İşaretsiz odalara dokunulmaz.'));
     bd.append(roomBox);
 
+    // İndirim seçimi: Excel'de Early Booking tablosu varsa listelenir (varsayılan hepsi seçili).
+    if (offerList().length) {
+      const oS = oselSet();
+      const offBox = el('div', { class: 'persel' });
+      offBox.append(el('div', { class: 'row' },
+        el('label', null, 'İndirimler:'),
+        el('span', { class: 'muted' }, oS.size + '/' + offerList().length + ' seçili'),
+        el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setOsel(offerList().map((_, i) => i)) } }, 'Tümü'),
+        el('button', { class: 'btn sec sm', disabled: running, on: { click: () => setOsel([]) } }, 'Hiçbiri')));
+      const offL = el('div', { class: 'perlist' });
+      offerList().forEach((ofr, i) => {
+        const sd = (p) => (p ? JQR.formatDate(p, y).slice(0, 5) : '?');
+        const lab = '%' + ofr.pct + '  kon. ' + sd(ofr.accomStart) + '–' + sd(ofr.accomEnd) + ' · satış ' + sd(ofr.bookStart) + '–' + sd(ofr.bookEnd);
+        offL.append(el('label', { class: 'perrow' },
+          el('input', { type: 'checkbox', checked: oS.has(i), disabled: running, on: { change: (e) => toggleOffer(i, e.target.checked) } }),
+          el('span', null, lab)));
+      });
+      offBox.append(offL);
+      offBox.append(el('div', { class: 'muted', style: 'margin-top:3px' }, 'Early Booking indirimleri — Type=Early booking, oda=All, kişi başı; isim ve % = oran. "Yapılacaklar"da 4. maddeyi açın. Satış tarihi "?" ise o teklifte Booking date boş bırakılır (kontrol edin).'));
+      bd.append(offBox);
+    }
+
     // Excel'de olmayan kısıtlar için elle değer (tüm Excel dönemlerine uygulanır)
     const missing = ['minStay', 'maxStay', 'release'].filter((k) => !excelHas(sh, k));
     if (missing.length) {
@@ -805,7 +892,8 @@
       opt('minStay', '2) Min Stay'),
       grp('maxStay').length ? opt('maxStay', '   Max Stay') : null,
       opt('release', '3) Release'),
-      opt('autoConfirm', '4) Confirm\'e BOT bassın (kapalı önerilir — sen basarsın, sayfa yenilenmez)'),
+      offerList().length ? opt('offers', '4) İndirimler (Early Booking) — her biri: Offers penceresi → doldur → Add and close') : null,
+      opt('autoConfirm', '5) Confirm\'e BOT bassın (kapalı önerilir — sen basarsın, sayfa yenilenmez)'),
       state.aopt.autoConfirm ? el('div', { class: 'row' },
         el('span', null, '   Her'),
         el('input', { type: 'text', size: 2, value: String(state.aopt.every), disabled: running,
