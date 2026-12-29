@@ -584,15 +584,25 @@
     let hdr = -1;
     for (let r = 0; r < rows.length; r++) {
       const j = (rows[r] || []).map(norm).join(' ');
-      if (/(ebd|indirim|discount)/.test(j) && /(accom|konaklama)/.test(j) && /(booking|sale|rezervasyon|sat[iı][sş])/.test(j)) { hdr = r; break; }
+      if (/(ebd|indirim|discount)/.test(j) && /(accom|konaklama|stay)/.test(j) && /(booking|sale|rezervasyon|sat[iı][sş])/.test(j)) { hdr = r; break; }
     }
     if (hdr < 0) return [];
     const hc = (rows[hdr] || []).map(norm);
     const col = (re) => hc.findIndex((c) => re.test(c));
+    const colK = (kind, edge) => hc.findIndex((c) => kind.test(c) && edge.test(c));
+    const accomRe = /(accom|konaklama|stay)/;
+    const bookRe = /(booking|sale|rezervasyon|sat[iı][sş])/;
+    const startRe = /(start|ba[sş]|begin|from)/;
+    const endRe = /(end|biti|son|finish)/;
     const ebdCol = col(/(ebd|indirim|discount)/);
-    const accomCol = col(/(accom|konaklama)/);
-    const bookCol = col(/(booking|sale|rezervasyon|sat[iı][sş])/);
+    const accomCol = col(accomRe);
+    const bookCol = col(bookRe);
     if (ebdCol < 0 || accomCol < 0 || bookCol < 0) return [];
+    // Bazı tablolar başlangıç/bitişi AYRI, başlıklı ve bitişik OLMAYAN sütunlarda
+    // verir (ör. "STAY START DATE" [5] ... "STAY END DATE" [7], arada boşluk). Varsa
+    // bu sütunları doğrudan kullan; yoksa bitişik çift (c, c+1) varsayımına düş.
+    const accomStartCol = colK(accomRe, startRe), accomEndCol = colK(accomRe, endRe);
+    const bookStartCol = colK(bookRe, startRe), bookEndCol = colK(bookRe, endRe);
 
     // Bir sütundan tarih aralığı çıkar: seri çift (c, c+1) / tek hücre metin aralığı /
     // tek tarih (yalnız bitiş-deadline → start:null).
@@ -609,6 +619,15 @@
       if (n == null || n <= 0) return null;
       return n < 1 ? Math.round(n * 1000) / 10 : Math.round(n * 100) / 100; // 0.25→25 ; 25→25
     };
+    const oneDate = (row, c) => {
+      if (c < 0) return null;
+      const v = row[c];
+      if (isDateSerial(v)) return serialToParts(v);
+      if (typeof v === 'string') { const d = toDateParts(v); if (d) return d; }
+      return null;
+    };
+    const rangeFor = (row, startC, endC, fallbackC) =>
+      (startC >= 0 && endC >= 0) ? { start: oneDate(row, startC), end: oneDate(row, endC) } : pair(row, fallbackC);
 
     const out = [];
     for (let r = hdr + 1; r < rows.length; r++) {
@@ -617,9 +636,9 @@
       if (/^(kickback|note|notlar|a[cç][iı]klama|\*\*\*|contract date|bay sat)/.test(first)) break;
       const pct = toPct(row[ebdCol]);
       if (pct == null) continue; // veri satırı değil (başlık/boş/not)
-      const acc = pair(row, accomCol);
+      const acc = rangeFor(row, accomStartCol, accomEndCol, accomCol);
       if (!acc || !acc.end) continue;
-      const bk = pair(row, bookCol);
+      const bk = rangeFor(row, bookStartCol, bookEndCol, bookCol);
       out.push({
         accomStart: acc.start || acc.end, accomEnd: acc.end,
         bookStart: bk ? bk.start : null, bookEnd: bk ? bk.end : null, pct,
