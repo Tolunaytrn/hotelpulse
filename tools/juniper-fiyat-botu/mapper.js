@@ -380,7 +380,11 @@
         const row = rows[r] || [];
         const label = String(row[labelCol] == null ? '' : row[labelCol]).replace(/\s+/g, ' ').trim();
         if (!label) continue;
-        if (/a[cç][iı]klama|^remarks?\b|^notes?\b|^general ?notes?|^early ?booking|erken ?rezerv|promosyon|promotion|^allot?ment\b|kontenjan/i.test(label)) break;
+        // Allotment / kontenjan satırı oda bloğunun İÇİNDE olabilir (her odada kapasite
+        // satırı). Tabloyu bitirmez; sadece atlanır. Diğerleri (açıklama, early booking…)
+        // fiyat tablosunun sonunu işaretler → döngüyü bitirir.
+        if (/^allot?ment\b|kontenjan/i.test(label)) continue;
+        if (/a[cç][iı]klama|^remarks?\b|^notes?\b|^general ?notes?|^early ?booking|erken ?rezerv|promosyon|promotion/i.test(label)) break;
         const num = (c) => (typeof row[c] === 'number' ? Math.round(row[c] * 100) / 100 : null);
         const vals = periods.map((p) => num(p.col));
         const hasNums = vals.some((v) => v !== null);
@@ -401,7 +405,9 @@
           cur.rows.push({ label: label + (occ.ranges.length ? ' [' + occ.ranges.map((x) => x.lo + '-' + x.hi).join(' / ') + ']' : ''), ...occ, v: vals });
           continue;
         }
-        if (occ || /^\s*(p\s*\.?\s*p\s*\.?\s*p|per ?person|pp|max\b|day|release|min|calc|basis|currency)/i.test(label)) continue;
+        // "IN DBL PP" / "IN DOUBLE" / "P.P.P.D" gibi kişi-başı-double satırları oda adı
+        // DEĞİL (DOUBLE toplamı zaten ayrı satırda). Oda adını ezmesin diye atlanır.
+        if (occ || /^\s*(p\s*\.?\s*p\s*\.?\s*p|per ?person|pp\b|in ?(dbl|double)\b|max\b|day|release|min|calc|basis|currency)/i.test(label)) continue;
         if (/inclusive|board|pansiyon/i.test(label) && !hasNums && !blocks.length) { mealPlan = mealPlan || label; continue; }
         cur = { name: label, rows: [] };
         blocks.push(cur);
