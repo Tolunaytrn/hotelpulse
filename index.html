@@ -562,6 +562,33 @@
             </div>
             <div id="admin-sync-log" class="hidden p-2.5 rounded bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-700"></div>
           </div>
+
+          <!-- Juniper Eklenti (Fiyat Botu) Lisansları -->
+          <div class="bg-white p-5 rounded-md border border-slate-200 shadow-sm space-y-3">
+            <div class="border-b border-slate-100 pb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-slate-900 text-sm uppercase tracking-wider">Juniper Eklenti Lisansları</h3>
+                <p class="text-[11px] text-slate-500 mt-0.5">Fiyat botunu kullanan makineler. Yeni kurulum <b>Bekliyor</b> gelir; <b>Aktifleştir</b>'e basınca çalışır. Çalıntı şüphesinde <b>Yasakla</b> (bot en geç 48 saatte durur).</p>
+              </div>
+              <button onclick="loadExtLicenses()" class="text-xs font-medium text-blue-600 hover:underline shrink-0">Yenile</button>
+            </div>
+            <div id="ext-lic-leak" class="hidden p-2.5 rounded bg-rose-50 border border-rose-200 text-[11px] text-rose-700"></div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-slate-200 text-[11px] text-slate-500 uppercase bg-slate-50">
+                    <th class="py-2 px-3">Durum</th>
+                    <th class="py-2 px-3">Müşteri</th>
+                    <th class="py-2 px-3">Kod</th>
+                    <th class="py-2 px-3">Makine</th>
+                    <th class="py-2 px-3">Son görülme</th>
+                    <th class="py-2 px-3 text-right">İşlemler</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-ext-licenses-tbody" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -2282,6 +2309,7 @@
       document.getElementById('login-view').classList.add('hidden');
       document.getElementById('admin-view').classList.remove('hidden');
       loadAdminHotels();
+      loadExtLicenses();
       if (localStorage.getItem('hotelpulse_autopilot_4h') === '1') {
         document.getElementById('autopilot-4h-toggle').checked = true;
         toggleAutoSyncScheduler();
@@ -2588,6 +2616,63 @@
     }
 
     let adminHotelsCache = [];
+    // ===== Juniper Eklenti (Fiyat Botu) Lisansları =====
+    async function loadExtLicenses() {
+      const tb = document.getElementById('admin-ext-licenses-tbody');
+      const leak = document.getElementById('ext-lic-leak');
+      if (!tb) return;
+      tb.innerHTML = '<tr><td colspan="6" class="py-3 px-3 text-slate-400">Yükleniyor…</td></tr>';
+      const { data, error } = await sb.from('ext_licenses').select('*').order('first_seen', { ascending: false });
+      if (error) { tb.innerHTML = '<tr><td colspan="6" class="py-3 px-3 text-rose-600">Yüklenemedi: ' + esc(error.message) + '</td></tr>'; return; }
+      const rows = data || [];
+      // Sızıntı sezgisi: aynı müşteri (etiket/kod) birden çok makinede (yasaklı olmayan).
+      const byKey = {};
+      rows.forEach(r => { const k = (r.label || r.code || '').trim().toLowerCase(); if (!k) return; (byKey[k] = byKey[k] || []).push(r); });
+      const dup = (r) => { const k = (r.label || r.code || '').trim().toLowerCase(); return k && byKey[k] && byKey[k].filter(x => x.status !== 'banned').length > 1; };
+      const leaks = Object.entries(byKey).filter(([, rs]) => rs.filter(x => x.status !== 'banned').length > 1).map(([k]) => k);
+      if (leak) {
+        if (leaks.length) { leak.classList.remove('hidden'); leak.innerHTML = '⚠ Birden çok makinede görünen müşteri: <b>' + leaks.map(esc).join(', ') + '</b> — kopyalanmış olabilir, kontrol edin.'; }
+        else { leak.classList.add('hidden'); leak.innerHTML = ''; }
+      }
+      if (!rows.length) { tb.innerHTML = '<tr><td colspan="6" class="py-3 px-3 text-slate-400">Henüz kayıt yok.</td></tr>'; return; }
+      const badge = (s) => {
+        const m = { active: ['Aktif', 'bg-emerald-50 text-emerald-700 border-emerald-200'], pending: ['Bekliyor', 'bg-amber-50 text-amber-700 border-amber-200'], banned: ['Yasaklı', 'bg-rose-50 text-rose-700 border-rose-200'] };
+        const x = m[s] || [s, 'bg-slate-50 text-slate-600 border-slate-200'];
+        return '<span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ' + x[1] + '">' + esc(x[0]) + '</span>';
+      };
+      const fd = (v) => { try { return v ? new Date(v).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '-'; } catch (e) { return '-'; } };
+      tb.innerHTML = rows.map(r => `
+        <tr class="${dup(r) ? 'bg-rose-50/60' : ''}">
+          <td class="py-2 px-3">${badge(r.status)}</td>
+          <td class="py-2 px-3"><input value="${esc(r.label || '')}" onchange="setExtLicenseLabel('${r.id}', this.value)" placeholder="müşteri adı" class="w-28 px-1.5 py-1 rounded border border-slate-200 text-xs"></td>
+          <td class="py-2 px-3 font-mono text-[11px]">${esc(r.code || '')}</td>
+          <td class="py-2 px-3 font-mono text-[10px] text-slate-500" title="${esc(r.machine_id || '')}">${esc((r.machine_id || '').slice(0, 14))}…</td>
+          <td class="py-2 px-3 text-[10px] text-slate-500">${fd(r.last_seen)}</td>
+          <td class="py-2 px-3 text-right whitespace-nowrap">
+            ${r.status !== 'active' ? `<button onclick="setExtLicenseStatus('${r.id}','active')" class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold">Aktifleştir</button>` : ''}
+            ${r.status !== 'banned' ? `<button onclick="setExtLicenseStatus('${r.id}','banned')" class="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-semibold ml-1">Yasakla</button>` : `<button onclick="setExtLicenseStatus('${r.id}','pending')" class="px-2 py-1 rounded bg-slate-500 hover:bg-slate-600 text-white text-[10px] font-semibold ml-1">Beklet</button>`}
+            <button onclick="deleteExtLicense('${r.id}')" class="px-2 py-1 rounded border border-slate-300 text-slate-600 hover:bg-slate-50 text-[10px] font-semibold ml-1">Sil</button>
+          </td>
+        </tr>`).join('');
+    }
+    async function setExtLicenseStatus(id, status) {
+      const { error } = await sb.from('ext_licenses').update({ status }).eq('id', id);
+      if (error) return showToast('Güncellenemedi: ' + error.message);
+      showToast('Durum güncellendi.');
+      loadExtLicenses();
+    }
+    async function setExtLicenseLabel(id, label) {
+      const { error } = await sb.from('ext_licenses').update({ label: (label || '').trim() || null }).eq('id', id);
+      if (error) showToast('Kaydedilemedi: ' + error.message);
+    }
+    async function deleteExtLicense(id) {
+      if (!confirm('Bu lisans kaydı silinsin mi? (Makine tekrar izin isteyebilir)')) return;
+      const { error } = await sb.from('ext_licenses').delete().eq('id', id);
+      if (error) return showToast('Silinemedi: ' + error.message);
+      showToast('Silindi.');
+      loadExtLicenses();
+    }
+
     async function loadAdminHotels() {
       const { data, error } = await sb.from('hotels').select('*').order('created_at', { ascending: false });
       if (error) showToast("Tesis listesi yüklenemedi: " + error.message);
