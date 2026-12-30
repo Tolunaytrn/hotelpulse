@@ -37,6 +37,8 @@
   .msg.err { background: #ffebee; border: 1px solid #e57373; }
   .msg.ok { background: #e8f5e9; border: 1px solid #81c784; }
   .hidden { display: none; }
+  tr.leak td { background: #fff5f5; }
+  .leakwarn { padding: 9px 12px; border-radius: 6px; margin: 10px 0 2px; background: #fff3e0; border: 1px solid #ffb74d; color: #9c5700; font-size: 13px; }
   .foot { text-align: center; color: #8893a5; font-size: 11px; margin: 20px 0; }
   code { background: #f4f6fa; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
 </style>
@@ -72,6 +74,7 @@
         <button class="btn sec sm" onclick="load()">Yenile</button>
       </div>
       <div id="panelMsg"></div>
+      <div id="leakBanner"></div>
       <div class="tabs" id="tabs"></div>
       <div style="overflow-x:auto">
         <table>
@@ -212,6 +215,21 @@ async function load() {
   }
 }
 
+// Sızıntı sezgisi: aynı "ad" (label) yasaklı olmayan BİRDEN FAZLA cihazda görünüyorsa
+// kopyalanmış olabilir. Aynı cihazın tekrar kaydı sayılmaz (machine_id ile tekilleştirilir).
+function leakSet() {
+  const by = {};
+  rows.forEach((r) => {
+    if (statusOf(r) === 'banned') return;
+    const k = (r.label || '').trim().toLowerCase();
+    if (!k) return;
+    (by[k] = by[k] || new Set()).add(r.machine_id);
+  });
+  const s = new Set();
+  Object.keys(by).forEach((k) => { if (by[k].size > 1) s.add(k); });
+  return s;
+}
+
 function renderRows() {
   const tb = document.getElementById('rows');
   const empty = document.getElementById('empty');
@@ -223,9 +241,14 @@ function renderRows() {
     return s === curTab;
   });
   empty.textContent = list.length ? '' : 'Kayıt yok.';
+  const leaks = leakSet();
+  document.getElementById('leakBanner').innerHTML = leaks.size
+    ? '<div class="leakwarn">⚠ <b>' + [...leaks].map(esc).join(', ') + '</b> — aynı ad birden fazla cihazda görünüyor (kopyalanmış olabilir). Kontrol edip gerekirse banlayın.</div>'
+    : '';
   list.forEach((r) => {
     const s = statusOf(r);
     const tr = document.createElement('tr');
+    if (s !== 'banned' && leaks.has((r.label || '').trim().toLowerCase())) tr.className = 'leak';
     tr.innerHTML =
       '<td><strong>' + esc(r.label || '—') + '</strong>' + (r.note ? '<div class="muted">' + esc(r.note) + '</div>' : '') + '</td>' +
       '<td><span class="pill ' + s + '">' + ({ pending: 'Bekliyor', active: 'Aktif', banned: 'Banlı', expired: 'Süre doldu' }[s] || s) + '</span></td>' +
