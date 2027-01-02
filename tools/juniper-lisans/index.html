@@ -102,7 +102,14 @@
       <label style="display:block;margin-top:8px">Not (isteğe bağlı)
         <input id="verNotes" type="text" placeholder="Ne değişti? (kısa)" style="width:100%">
       </label>
-      <button class="btn sm" style="margin-top:8px" onclick="saveVersion()">Kaydet</button>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:600;cursor:pointer">
+        <input type="checkbox" id="verForce" style="width:auto"> Eski sürümler çalışmasın (bu sürümü zorunlu yap)
+      </label>
+      <div class="muted" id="verMinInfo" style="margin-top:5px"></div>
+      <div class="row" style="margin-top:8px;gap:8px">
+        <button class="btn sm" onclick="saveVersion()">Kaydet</button>
+        <button class="btn sm sec" onclick="clearMin()">Zorunluyu kaldır</button>
+      </div>
     </div>
   </div>
 
@@ -173,8 +180,23 @@ async function loadVersion() {
       document.getElementById('verNo').value = v.version || '';
       document.getElementById('verUrl').value = v.url || '';
       document.getElementById('verNotes').value = v.notes || '';
+      showMinInfo(v.min_version || '');
     }
   } catch (e) { /* yoksay */ }
+}
+function showMinInfo(min) {
+  const el = document.getElementById('verMinInfo');
+  if (!el) return;
+  if (min) el.innerHTML = '🔒 Zorunlu minimum: <b>' + esc(min) + '</b> — bu sürümün altındaki eklentiler çalışmaz.';
+  else el.textContent = 'Zorunlu güncelleme kapalı (tüm sürümler çalışır).';
+}
+async function clearMin() {
+  if (!confirm('Zorunlu güncelleme kaldırılsın mı? (Tüm sürümler tekrar çalışır)')) return;
+  try {
+    const m = await rpc('ext_set_min_version', { p_pw: PW, p_min: '' });
+    if (m && m.ok) { msg('verMsg', 'Zorunlu güncelleme kaldırıldı.', 'ok'); document.getElementById('verForce').checked = false; showMinInfo(''); }
+    else msg('verMsg', 'Kaldırılamadı (yetki?).', 'err');
+  } catch (e) { msg('verMsg', 'Bağlantı hatası: ' + e.message, 'err'); }
 }
 
 async function saveVersion() {
@@ -185,8 +207,16 @@ async function saveVersion() {
   if (!/^\d+(\.\d+)*$/.test(ver)) { msg('verMsg', 'Sürüm yalnız rakam ve nokta olmalı (ör. 1.9.4).', 'err'); return; }
   try {
     const r = await rpc('ext_set_version', { p_pw: PW, p_version: ver, p_url: url, p_notes: notes });
-    if (r && r.ok) msg('verMsg', 'Kaydedildi. Eski sürümdeki kullanıcılar "Yeni sürüm var" uyarısını görecek.', 'ok');
-    else msg('verMsg', 'Kaydedilemedi (yetki?).', 'err');
+    if (r && r.ok) {
+      let extra = '';
+      if (document.getElementById('verForce').checked) {
+        const m = await rpc('ext_set_min_version', { p_pw: PW, p_min: ver });
+        extra = (m && m.ok) ? (' Eski sürümler devre dışı (zorunlu: ' + ver + ').') : ' (Zorunlu ayarlanamadı.)';
+        showMinInfo((m && m.ok) ? ver : '');
+      }
+      msg('verMsg', 'Kaydedildi. Eski sürümdeki kullanıcılar "Yeni sürüm var" uyarısını görecek.' + extra, 'ok');
+      loadVersion();
+    } else msg('verMsg', 'Kaydedilemedi (yetki?).', 'err');
   } catch (e) { msg('verMsg', 'Bağlantı hatası: ' + e.message, 'err'); }
 }
 

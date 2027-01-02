@@ -604,6 +604,8 @@
     if (running) return;
     const sh = sheet();
     if (!sh) return;
+    // Zorunlu güncelleme: eski sürümle iş başlatılamaz.
+    if (upd && upd.blocked) { message = { type: 'err', text: 'Güncelleme gerekli — bu sürüm kullanılamıyor.' }; cancelAutoStart(); render(); return; }
     // İş başlamadan önce lisansı tazele: onay kalkmış/banlanmışsa çalışmasın.
     lic = await refreshLic(true);
     if (!lic || lic.status !== 'active') {
@@ -862,6 +864,18 @@
     if (!state.aui.open) return;
     const bd = el('div', { class: 'bd' });
     box.append(bd);
+
+    // Zorunlu güncelleme: eski sürüm devre dışı — otomasyonu tümden kilitle.
+    if (upd && upd.blocked) {
+      const b = el('div', { class: 'msg err' },
+        el('b', null, '⛔ Güncelleme gerekli'),
+        ' — bu sürüm (' + (upd.installed || '?') + ') artık kullanılamıyor. Gerekli en düşük sürüm: ' + upd.min + '.');
+      if (upd.url) b.append(el('div', { class: 'row' }, el('a', { href: upd.url, target: '_blank', rel: 'noopener', style: 'color:#15428B;font-weight:700' }, 'Yeni sürümü indir')));
+      else b.append(el('div', { class: 'muted', style: 'margin-top:3px' }, 'Yöneticiden yeni dosyayı iste.'));
+      bd.append(b);
+      bd.append(el('div', { class: 'credit' }, 'Made by Tolunay Turan'));
+      return;
+    }
 
     // Güncelleme bildirimi: yeni sürüm varsa en üstte şerit (lisanstan bağımsız).
     if (upd && upd.update) {
@@ -1225,7 +1239,7 @@
     try { machineCode = await JQRLic.machineId(); } catch (e) { /* yoksay */ }
     await refreshLic(false);
     // Güncelleme bildirimi: en son sürümü sor, yenisi varsa şerit göster.
-    try { upd = await JQRLic.updateInfo(); if (upd && upd.update) render(); } catch (e) { /* yoksay */ }
+    try { upd = await JQRLic.updateInfo(); if (upd && (upd.update || upd.blocked)) render(); } catch (e) { /* yoksay */ }
     // Sayfa açılışında otomatik devam/yenileme YOK: takılı kalan "reload" durumu
     // durdurulur. Kullanıcı hazır olunca "Kaldığı yerden devam"a basar.
     if (state.arun && state.arun.status === 'reload') {

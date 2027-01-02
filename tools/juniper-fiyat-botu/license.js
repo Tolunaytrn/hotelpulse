@@ -83,8 +83,11 @@
     let installed = '';
     try { installed = chrome.runtime.getManifest().version; } catch (e) { /* yok */ }
     const r = await ask('version');
-    if (!r || !r.ok || !r.version) return { update: false, installed };
-    return { update: cmpVer(r.version, installed) > 0, installed, latest: r.version, url: r.url || '', notes: r.notes || '' };
+    if (!r || !r.ok || !r.version) return { update: false, installed, blocked: false };
+    const min = r.min_version || '';
+    // Zorunlu güncelleme: sunucudaki minimum sürüm, kurulu sürümden yeniyse bu sürüm kilitlenir.
+    const blocked = !!installed && !!min && cmpVer(min, installed) > 0;
+    return { update: cmpVer(r.version, installed) > 0, installed, latest: r.version, url: r.url || '', notes: r.notes || '', min, blocked };
   }
 
   window.JQRLic = { check, register, machineId, updateInfo };

@@ -202,6 +202,18 @@
     const bd = el('div', { class: 'bd' });
     box.append(bd);
 
+    // Zorunlu güncelleme: eski sürüm devre dışı — her şeyi kilitle.
+    if (upd && upd.blocked) {
+      const b = el('div', { class: 'msg err' },
+        el('b', {}, '⛔ Güncelleme gerekli'),
+        ' — bu sürüm (' + (upd.installed || '?') + ') artık kullanılamıyor. Gerekli en düşük sürüm: ' + upd.min + '.');
+      if (upd.url) b.append(el('div', { class: 'row' }, el('a', { href: upd.url, target: '_blank', rel: 'noopener', style: 'color:#15428B;font-weight:700' }, 'Yeni sürümü indir')));
+      else b.append(el('div', { class: 'muted', style: 'margin-top:3px' }, 'Yöneticiden yeni dosyayı iste.'));
+      bd.append(b);
+      bd.append(el('div', { class: 'muted' }, 'Cihaz kodu: ' + (machineCode ? machineCode.slice(-6) : '…')));
+      return;
+    }
+
     if (upd && upd.update) {
       const b = el('div', { class: 'msg warn' },
         el('b', {}, '🔔 Yeni sürüm ' + upd.latest + ' çıktı'), ' (sende ' + (upd.installed || '?') + '). ');
@@ -407,6 +419,7 @@
 
   async function restrFill(k, tag, ini, fin, value) {
     if (restrBusy) return;
+    if (upd && upd.blocked) { restrMessage = { type: 'err', text: 'Güncelleme gerekli — bu sürüm kullanılamıyor.' }; render(); return; }
     const start = contractStart();
     restrBusy = true;
     restrMessage = { type: 'warn', text: k.title + ' penceresi açılıyor…' };
@@ -517,6 +530,7 @@
   }
 
   async function fill(onlyBlocks) {
+    if (upd && upd.blocked) return { ok: false, error: 'Güncelleme gerekli — bu sürüm kullanılamıyor.' };
     const sheet = currentSheet();
     if (!sheet) return { ok: false, error: 'Excel yüklenmemiş.' };
     const parsed = sheet.parsed;
@@ -681,6 +695,6 @@
     ready = true;
     JQRLic.machineId().then((m) => { machineCode = m; }).catch(() => {});
     refreshLic(false);
-    JQRLic.updateInfo().then((u) => { upd = u; if (u && u.update) render(); }).catch(() => {});
+    JQRLic.updateInfo().then((u) => { upd = u; if (u && (u.update || u.blocked)) render(); }).catch(() => {});
   });
 })();
