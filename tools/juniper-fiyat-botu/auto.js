@@ -1235,6 +1235,8 @@
   store.get(['jqr_plan', 'jqr_settings', 'jqr_bounds', 'jqr_aopt', 'jqr_arun', 'jqr_aui']).then(async (s) => {
     load(s);
     if (state.arun && state.arun.status === 'running') state.arun.status = 'stopped'; // sayfa yenilendi
+    // Temiz başla: sürdürülecek bir iş yoksa (hiç yok ya da bitmiş) önceki Excel panelde kalmasın.
+    if (!state.arun || state.arun.status === 'done') { state.plan = null; state.arun = null; try { save(['plan', 'arun']); } catch (_) {} }
     render();
     try { machineCode = await JQRLic.machineId(); } catch (e) { /* yoksay */ }
     await refreshLic(false);
